@@ -38,7 +38,7 @@ export const PART_TYPES: PartType[] = [
   battery(1),
   battery(2),
   battery(3),
-  simple('led-red', 'led', '赤色LED', 2, two(1), ['A(＋)', 'K(−)']),
+  simple('led-red', 'led', '赤色LED', 2, two(1), ['アノード(＋・長い足)', 'カソード(−・短い足)']),
   resistor(10, 1, '抵抗 10Ω'),
   resistor(51, 2, '抵抗 51Ω'),
   resistor(75, 2, '抵抗 75Ω'),

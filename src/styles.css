@@ -56,3 +56,5 @@ input[type='number'] { width: 80px; }
 .scope { width: 100%; max-width: 640px; background: #0d1410; border-radius: 6px; display: block; margin-top: 6px; }
 .scope line { stroke: #2c4436; stroke-width: 1; }
 .scope polyline { fill: none; stroke-width: 1.5; }
+.polarity.minus { fill: #1d4ed8; }
+.halo { paint-order: stroke; stroke: #f1efe6; stroke-width: 3; pointer-events: none; }

@@ -125,3 +125,13 @@ it('カラーコード', () => {
   expect(names(1000)).toBe('茶黒赤金');
   expect(names(200000)).toBe('赤黒黄金');
 });
+
+describe('電源ライン1列のボード', () => {
+  it('電池は上の＋と下の−に挿さり、無い列には挿せない', () => {
+    const s = addPart(emptyBoard(), 'bat2', 'T+3')!;
+    expect(s.parts[0].legs).toEqual(['T+3', 'B-3']);
+    expect(addPart(s, 'jumper', 'T-10')).toBeNull();
+    expect(moveLeg(s, s.parts[0].id, 1, 'T-3')).toBeNull();
+    expect(addPart({ ...emptyBoard(), singleRail: false }, 'bat2', 'T+3')!.parts[0].legs).toEqual(['T+3', 'T-3']);
+  });
+});

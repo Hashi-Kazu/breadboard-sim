@@ -58,10 +58,14 @@ export const hole = (id: string): Hole => {
 };
 export const isHole = (id: string) => BY_ID.has(id);
 
-export function nearestHole(x: number, y: number, maxDistance = PITCH): Hole | null {
+/** 電源ラインが上下1列のボードには無い穴(上の−と下の＋) */
+export const isInnerRail = (id: string) => id.startsWith('T-') || id.startsWith('B+');
+
+export function nearestHole(x: number, y: number, maxDistance = PITCH, single = false): Hole | null {
   let best: Hole | null = null;
   let bestD = maxDistance;
   for (const h of HOLES) {
+    if (single && isInnerRail(h.id)) continue;
     const d = Math.hypot(h.x - x, h.y - y);
     if (d <= bestD) {
       best = h;

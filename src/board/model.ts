@@ -1,7 +1,7 @@
 // ボード上の部品の配置・移動・回転・削除と、元に戻す/やり直し
 import { isOffBoard, partType } from '../parts/catalog';
 import type { CoilShape } from '../parts/coil';
-import { COLS, HOLES, hole, isHole, nearestHole, PITCH, RAIL_HOLES, ROWS } from './holes';
+import { COLS, HOLES, hole, isHole, isInnerRail, nearestHole, PITCH, RAIL_HOLES, ROWS } from './holes';
 
 export interface Settings {
   /** タクトスイッチを押している / スライドスイッチが右側 */
@@ -27,7 +27,13 @@ export interface BoardState {
   parts: Part[];
   /** true なら数量制限なし */
   unlimited: boolean;
+  /** 電源ラインを上下1列(上が＋、下が−)にする。省略時は true */
+  singleRail?: boolean;
 }
+
+/** 消える列に部品があるときは、見えなくならないように2列のままにする */
+export const usesInnerRail = (parts: Part[]) => parts.some((p) => p.legs.some(isInnerRail));
+export const isSingleRail = (state: BoardState) => (state.singleRail ?? true) && !usesInnerRail(state.parts);
 
 export const emptyBoard = (): BoardState => ({ parts: [], unlimited: false });
 
@@ -86,8 +92,11 @@ const newId = (parts: Part[]) => {
 /** 置けないときは null */
 export function addPart(state: BoardState, typeKey: string, at: string): BoardState | null {
   if (remaining(state, typeKey) <= 0) return null;
-  const legs = defaultLegs(typeKey, at);
-  if (!legs || !legsFree(state.parts, legs)) return null;
+  const single = isSingleRail(state);
+  let legs = defaultLegs(typeKey, at);
+  // 1列のボードでは、電源などの2本の線は上の＋と下の−に挿す
+  if (single && legs && isOffBoard(partType(typeKey).kind) && /^(T\+|B-)/.test(at)) legs = [`T+${at.slice(2)}`, `B-${at.slice(2)}`];
+  if (!legs || (single && legs.some(isInnerRail)) || !legsFree(state.parts, legs)) return null;
   return { ...state, parts: [...state.parts, { id: newId(state.parts), type: typeKey, legs }] };
 }
 
@@ -102,6 +111,7 @@ export const updateSettings = (state: BoardState, id: string, settings: Settings
 });
 
 function replaceLegs(state: BoardState, id: string, legs: string[]): BoardState | null {
+  if (isSingleRail(state) && legs.some(isInnerRail)) return null;
   return legsFree(state.parts, legs, id) ? updatePart(state, id, { legs }) : null;
 }
 
@@ -124,7 +134,7 @@ export function movePart(state: BoardState, id: string, dx: number, dy: number):
   }
   const legs = part.legs.map((l) => {
     const h = hole(l);
-    return nearestHole(h.x + dx, h.y + dy, PITCH * 1.5)?.id;
+    return nearestHole(h.x + dx, h.y + dy, PITCH * 1.5, isSingleRail(state))?.id;
   });
   if (legs.some((l) => !l)) return null;
   return replaceLegs(state, id, legs as string[]);
@@ -146,7 +156,7 @@ export function rotatePart(state: BoardState, id: string): BoardState | null {
       const x = a.x + (b.x - a.x) * Math.cos(angle) - (b.y - a.y) * Math.sin(angle);
       const y = a.y + (b.x - a.x) * Math.sin(angle) + (b.y - a.y) * Math.cos(angle);
       // 回転先にいちばん近い空き穴を探す(溝やレールの段差を吸収する)
-      const target = HOLES.filter((h) => !legs.includes(h.id) && !occupant(state.parts, h.id, id))
+      const target = HOLES.filter((h) => !legs.includes(h.id) && !(isSingleRail(state) && isInnerRail(h.id)) && !occupant(state.parts, h.id, id))
         .map((h) => ({ h, d: Math.hypot(h.x - x, h.y - y) }))
         .filter((c) => c.d <= PITCH * 1.5)
         .sort((p, q) => p.d - q.d)[0];

@@ -33,7 +33,7 @@ test('LEDを光らせて、テスターで測る', async ({ page }) => {
   await place(page, 'jumper', 'a5');
   await dragLeg(page, 'jumper', 1, 'T+4');
   await place(page, 'jumper', 'a11');
-  await dragLeg(page, 'jumper', 1, 'T-4');
+  await dragLeg(page, 'jumper', 1, 'B-4');
 
   const led = page.getByTestId('led');
   await expect(led).toHaveAttribute('data-brightness', '0.00');

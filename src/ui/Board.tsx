@@ -1,5 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { colX, connectedHoles, HEIGHT, hole, HOLES, nearestHole, PITCH, ROWS, TRAY, WIDTH } from '../board/holes';
+import { colX, connectedHoles, HEIGHT, hole, HOLES, isInnerRail, nearestHole, PITCH, ROWS, TRAY, WIDTH } from '../board/holes';
 import type { Part } from '../board/model';
 import { DEFAULT_POSITION } from '../board/netlist';
 import { colorBands } from '../parts/colorCode';
@@ -10,6 +10,8 @@ export const PROBE_COLORS: Record<ProbeColor, string> = { red: '#d62828', black:
 
 interface Props {
   parts: Part[];
+  /** 電源ラインが上下1列 */
+  single: boolean;
   zoom: number;
   selectedPart: string | null;
   selectedHole: string | null;
@@ -58,7 +60,7 @@ function Flow({ from, to, amps }: { from: Point; to: Point; amps: number }) {
 }
 
 export default function Board(props: Props) {
-  const { parts, selectedPart, selectedHole, probes, flow } = props;
+  const { parts, single, selectedPart, selectedHole, probes, flow } = props;
   const svgRef = useRef<SVGSVGElement>(null);
   const start = useRef<{ drag: Drag; x: number; y: number; cx: number; cy: number; moved: boolean; pressed?: string } | null>(null);
   const [ghost, setGhost] = useState<{ drag: Drag; x: number; y: number; dx: number; dy: number } | null>(null);
@@ -113,7 +115,7 @@ export default function Board(props: Props) {
     setGhost(null);
     if (!s) return;
     const p = svgPoint(svgRef.current!, e.clientX, e.clientY);
-    const near = nearestHole(p.x, p.y);
+    const near = nearestHole(p.x, p.y, PITCH, single);
     if (!s.moved) {
       if (s.drag.kind === 'part') props.onTapPart(s.drag.id);
       else if (s.drag.kind === 'leg') {
@@ -205,14 +207,26 @@ export default function Board(props: Props) {
       }
       case 'led': {
         const level = part.damaged ? 0 : (props.brightness[part.id] ?? 0);
+        // 長い足(アノード)は折れ曲がりを付けて長く、短い足(カソード)はまっすぐ描く
+        const kx = (a.x + c.x) / 2;
+        const ky = (a.y + c.y) / 2;
+        const stem = Math.hypot(c.x - a.x, c.y - a.y) || 1;
+        const px = (-(c.y - a.y) / stem) * 5;
+        const py = ((c.x - a.x) / stem) * 5;
+        // 本体はカソード側のふちを平らにする
+        const flat = Math.atan2(b.y - a.y, b.x - a.x);
+        const rim = (d: number) => `${c.x + 11 * Math.cos(flat + d)} ${c.y + 11 * Math.sin(flat + d)}`;
+        const mark = (p: Point, q: Point) => ({ x: p.x + ((p.x - q.x) / len) * 15, y: p.y + ((p.y - q.y) / len) * 15 + 4 });
         return (
           <g data-testid="led" data-brightness={level.toFixed(2)}>
-            {stems}
+            <polyline points={`${a.x},${a.y} ${kx + px},${ky + py} ${kx - px},${ky - py} ${c.x},${c.y}`} className="metal" fill="none" />
+            <line x1={b.x} y1={b.y} x2={c.x} y2={c.y} className="metal" />
             <circle cx={c.x} cy={c.y} r={24} fill="#ff2a2a" opacity={level * 0.45} pointerEvents="none" />
-            <circle cx={c.x} cy={c.y} r={10} fill={part.damaged ? '#222' : level > 0.02 ? `hsl(0 100% ${32 + level * 40}%)` : '#8d1f1f'} stroke="#4a0d0d" />
-            <text x={a.x + (a.x - b.x) * 0.55} y={a.y + (a.y - b.y) * 0.55 + 4} textAnchor="middle" className="polarity">＋</text>
+            <path d={`M ${rim(0.7)} A 11 11 0 1 1 ${rim(-0.7)} Z`} fill={part.damaged ? '#222' : level > 0.02 ? `hsl(0 100% ${32 + level * 40}%)` : '#8d1f1f'} stroke="#4a0d0d" />
+            <text {...mark(a, b)} textAnchor="middle" className="polarity halo">＋長</text>
+            <text {...mark(b, a)} textAnchor="middle" className="polarity minus halo">−短</text>
             {broken}
-            <title>赤色LED(＋側がアノード=長い足)</title>
+            <title>赤色LED: ＋長=アノード(長い足)、−短=カソード(短い足、本体の平らな側)</title>
           </g>
         );
       }
@@ -360,7 +374,7 @@ export default function Board(props: Props) {
     >
       <rect x={TRAY} y={4} width={WIDTH - TRAY - 4} height={HEIGHT - 8} rx={8} fill="#f1efe6" />
       <rect x={TRAY} y={152} width={WIDTH - TRAY - 4} height={16} fill="#d8d5c8" />
-      {([['T+', 10], ['T-', 46], ['B+', 274], ['B-', 310]] as const).map(([rail, y]) => (
+      {([['T+', 10], ['T-', 46], ['B+', 274], ['B-', 310]] as const).filter(([rail]) => !single || !isInnerRail(rail)).map(([rail, y]) => (
         <g key={rail}>
           <line x1={colX(1)} x2={colX(61)} y1={y} y2={y} stroke={rail[1] === '+' ? '#d62828' : '#1d4ed8'} strokeWidth={1.5} />
           <text x={TRAY + 6} y={hole(`${rail}1`).y + 4} className="label">{rail[1] === '+' ? '＋' : '−'}</text>
@@ -374,7 +388,7 @@ export default function Board(props: Props) {
         .map((n) => (
           <text key={n} x={colX(n - 1)} y={60} textAnchor="middle" className="label">{n}</text>
         ))}
-      {HOLES.map((h) => (
+      {HOLES.filter((h) => !single || !isInnerRail(h.id)).map((h) => (
         <rect key={h.id} data-hole={h.id} x={h.x - 3} y={h.y - 3} width={6} height={6} rx={1.5} className={highlighted.has(h.id) ? 'hole lit' : 'hole'} />
       ))}
 

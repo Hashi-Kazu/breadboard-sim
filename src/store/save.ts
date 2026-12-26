@@ -50,7 +50,9 @@ export function parse(text: string): BoardState | null {
       if (typeof p.damaged === 'string') part.damaged = p.damaged;
       parts.push(part);
     }
-    return { parts, unlimited: data.board.unlimited === true };
+    const board: BoardState = { parts, unlimited: data.board.unlimited === true };
+    if (typeof data.board.singleRail === 'boolean') board.singleRail = data.board.singleRail;
+    return board;
   } catch {
     return null;
   }

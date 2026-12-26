@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { nearestHole } from './board/holes';
 import {
-  addPart, commit, emptyBoard, initHistory, moveLeg, movePart, occupant, redo, remaining, removePart, rotatePart, undo,
+  addPart, commit, emptyBoard, initHistory, isSingleRail, usesInnerRail, moveLeg, movePart, occupant, redo, remaining, removePart, rotatePart, undo,
   updatePart, updateSettings, type BoardState, type History, type Settings,
 } from './board/model';
 import { LED_MODEL, PART_TYPES, partType } from './parts/catalog';
@@ -42,6 +42,7 @@ export default function App() {
   const [message, setMessage] = useState('');
   const [zoom, setZoom] = useState(1);
   const state = history.present;
+  const single = isSingleRail(state);
   const paletteDrag = useRef<{ x: number; y: number } | null>(null);
 
   // 値の変更や故障は、元に戻す履歴に残さない
@@ -126,13 +127,18 @@ export default function App() {
       const svg = document.elementFromPoint(e.clientX, e.clientY)?.closest<SVGSVGElement>('svg.board');
       if (!svg) return setArmed(null);
       const p = svgPoint(svg, e.clientX, e.clientY);
-      const h = nearestHole(p.x, p.y);
+      const h = nearestHole(p.x, p.y, undefined, single);
       if (h) place(armed, h.id);
       else setArmed(null);
     };
     window.addEventListener('pointerup', onUp);
     return () => window.removeEventListener('pointerup', onUp);
   });
+
+  // 1列のボードには上の−ラインが無いので、黒い棒は下の−ラインに置く
+  useEffect(() => {
+    if (single && probes.black.startsWith('T-')) setProbes((p) => ({ ...p, black: 'B-25' }));
+  }, [single, probes.black]);
 
   const tapHole = (id: string) => {
     if (armed) return place(armed, id);
@@ -186,6 +192,10 @@ export default function App() {
         <label>
           <input type="checkbox" checked={state.unlimited} onChange={(e) => apply({ ...state, unlimited: e.target.checked })} />
           数量制限なし
+        </label>
+        <label title={usesInnerRail(state.parts) ? '上の−か下の＋の列に部品があるため、切り替えられません' : ''}>
+          <input type="checkbox" checked={single} disabled={usesInnerRail(state.parts)} onChange={(e) => apply({ ...state, singleRail: e.target.checked })} />
+          電源ライン1列
         </label>
         <label>
           <input type="checkbox" checked={flowOn} onChange={(e) => setFlowOn(e.target.checked)} />
@@ -248,7 +258,7 @@ export default function App() {
         <p className="status" role="status">
           {message ||
             (armed
-              ? `${partType(armed).label}: 置きたい穴をタップ(クリック)してください。Escで取り消し`
+              ? `${partType(armed).label}: 置きたい穴をタップ(クリック)してください。${armed === 'led-red' ? 'その穴が＋(長い足)、右隣が−(短い足)になります。' : ''}Escで取り消し`
               : picking
                 ? `${picking.toUpperCase()}を当てる穴をタップしてください`
                 : selected
@@ -260,6 +270,7 @@ export default function App() {
         <div className="scroll">
           <Board
             parts={state.parts}
+            single={single}
             zoom={zoom}
             selectedPart={selectedPart}
             selectedHole={selectedHole}

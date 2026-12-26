@@ -7,6 +7,21 @@ import type { Fault } from '../sim/faults';
 import type { SignalInput } from '../sim/worker';
 import { judgeStep, TASKS, type Judgement, type Task } from '../tasks/judge';
 
+/** 実物のLEDの足の見分け方 */
+function LedGuide() {
+  return (
+    <svg viewBox="0 0 260 110" width={260} height={110} role="img" aria-label="LEDの足の見分け方: 長い足がアノード(プラス)、短い足がカソード(マイナス)">
+      <line x1={112} y1={52} x2={112} y2={106} stroke="#b8bec6" strokeWidth={4} />
+      <line x1={148} y1={52} x2={148} y2={84} stroke="#b8bec6" strokeWidth={4} />
+      <path d="M 104 56 L 104 30 A 26 26 0 0 1 156 30 L 156 56 Z" fill="#d62828" />
+      <text x={104} y={90} textAnchor="end" fill="#ff8a8a" fontSize={13}>アノード(＋)</text>
+      <text x={104} y={106} textAnchor="end" fill="#ff8a8a" fontSize={13}>長い足</text>
+      <text x={158} y={72} fill="#8fb4ff" fontSize={13}>カソード(−)</text>
+      <text x={158} y={88} fill="#8fb4ff" fontSize={13}>短い足・平らな側</text>
+    </svg>
+  );
+}
+
 /** 選んだ部品の操作 */
 export function Inspector({ part, amps, onChange, onReplace }: {
   part: Part;
@@ -22,6 +37,7 @@ export function Inspector({ part, amps, onChange, onReplace }: {
     <section className="panel" aria-label="選んだ部品">
       <h2>{t.label}</h2>
       <p>{t.pins.map((pin, i) => `${pin}: ${part.legs[i]}`).join(' / ')}</p>
+      {t.kind === 'led' && <LedGuide />}
       {part.damaged && (
         <p className="error">
           この部品は壊れています。 <button onClick={onReplace}>新品に交換</button>
