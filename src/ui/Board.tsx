@@ -216,17 +216,17 @@ export default function Board(props: Props) {
         // 本体はカソード側のふちを平らにする
         const flat = Math.atan2(b.y - a.y, b.x - a.x);
         const rim = (d: number) => `${c.x + 11 * Math.cos(flat + d)} ${c.y + 11 * Math.sin(flat + d)}`;
-        const mark = (p: Point, q: Point) => ({ x: p.x + ((p.x - q.x) / len) * 15, y: p.y + ((p.y - q.y) / len) * 15 + 4 });
+        const mark = (p: Point, q: Point) => ({ x: p.x + ((p.x - q.x) / len) * 17, y: p.y + ((p.y - q.y) / len) * 17 + 4 });
         return (
           <g data-testid="led" data-brightness={level.toFixed(2)}>
             <polyline points={`${a.x},${a.y} ${kx + px},${ky + py} ${kx - px},${ky - py} ${c.x},${c.y}`} className="metal" fill="none" />
             <line x1={b.x} y1={b.y} x2={c.x} y2={c.y} className="metal" />
             <circle cx={c.x} cy={c.y} r={24} fill="#ff2a2a" opacity={level * 0.45} pointerEvents="none" />
             <path d={`M ${rim(0.7)} A 11 11 0 1 1 ${rim(-0.7)} Z`} fill={part.damaged ? '#222' : level > 0.02 ? `hsl(0 100% ${32 + level * 40}%)` : '#8d1f1f'} stroke="#4a0d0d" />
-            <text {...mark(a, b)} textAnchor="middle" className="polarity halo">＋長</text>
-            <text {...mark(b, a)} textAnchor="middle" className="polarity minus halo">−短</text>
+            <text {...mark(a, b)} textAnchor="middle" className="polarity halo">＋</text>
+            <text {...mark(b, a)} textAnchor="middle" className="polarity minus halo">−</text>
             {broken}
-            <title>赤色LED: ＋長=アノード(長い足)、−短=カソード(短い足、本体の平らな側)</title>
+            <title>赤色LED: ＋=アノード(長い足)、−=カソード(短い足、本体の平らな側)</title>
           </g>
         );
       }
