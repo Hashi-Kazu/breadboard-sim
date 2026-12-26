@@ -3,7 +3,7 @@ import { colX, connectedHoles, HEIGHT, hole, HOLES, isInnerRail, nearestHole, PI
 import type { Part } from '../board/model';
 import { DEFAULT_POSITION } from '../board/netlist';
 import { colorBands } from '../parts/colorCode';
-import { isOffBoard, LED_COLORS, ledColorOf, partType } from '../parts/catalog';
+import { isOffBoard, LED_COLORS, ledColorOf, ledLabel, partType } from '../parts/catalog';
 
 export type ProbeColor = 'red' | 'black' | 'ch1' | 'ch2';
 export const PROBE_COLORS: Record<ProbeColor, string> = { red: '#d62828', black: '#111111', ch1: '#e0a800', ch2: '#0aa5b5' };
@@ -17,6 +17,8 @@ interface Props {
   selectedHole: string | null;
   probes: Partial<Record<ProbeColor, string>>;
   brightness: Record<string, number>;
+  /** 部品に流れる電流(LEDの明るさ表示に使う) */
+  currents: Record<string, number>;
   /** 電流アニメーションを出すときの部品ごとの電流 */
   flow: Record<string, number> | null;
   onTapHole: (holeId: string) => void;
@@ -228,8 +230,9 @@ export default function Board(props: Props) {
           <g data-testid="led" data-brightness={level.toFixed(2)}>
             <polyline points={`${a.x},${a.y} ${kx + px},${ky + py} ${kx - px},${ky - py} ${top.x},${top.y}`} className="metal" fill="none" />
             <line x1={b.x} y1={b.y} x2={top.x} y2={top.y} className="metal" />
-            <circle cx={top.x} cy={top.y} r={24} fill={color.saturation < 50 ? '#ffd21f' : paint(55)} opacity={level * 0.45} pointerEvents="none" />
-            <path d={`M ${rim(0.7)} A 11 11 0 1 1 ${rim(-0.7)} Z`} fill={part.damaged ? '#222' : level > 0.02 ? paint((color.saturation < 50 ? 75 : 32) + level * (color.saturation < 50 ? 22 : 35)) : off} stroke="#3a3f46" />
+            <circle cx={top.x} cy={top.y} r={11 + 30 * level ** 3} fill={color.saturation < 50 ? '#ffd21f' : paint(55)} opacity={level > 0 ? 0.15 + 0.4 * level ** 2 : 0} pointerEvents="none" />
+            <path d={`M ${rim(0.7)} A 11 11 0 1 1 ${rim(-0.7)} Z`} fill={part.damaged ? '#222' : level > 0.02 ? paint((color.saturation < 50 ? 72 : 24) + level ** 2 * (color.saturation < 50 ? 25 : 44)) : off} stroke="#3a3f46" />
+            {level > 0 && <text x={top.x} y={top.y - 16} textAnchor="middle" className="led-level halo" pointerEvents="none">{ledLabel(props.currents[part.id] ?? 0)}</text>}
             <text {...mark(a, b)} textAnchor="middle" className="polarity halo">＋</text>
             <text {...mark(b, a)} textAnchor="middle" className="polarity minus halo">−</text>
             {part.damaged && <text x={top.x} y={top.y + 7} textAnchor="middle" className="broken">✕</text>}

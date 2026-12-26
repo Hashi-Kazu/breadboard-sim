@@ -40,7 +40,8 @@ export default function App() {
   const [done, setDone] = useState(storedProgress);
   const [flowOn, setFlowOn] = useState(false);
   const [message, setMessage] = useState('');
-  const [zoom, setZoom] = useState(1);
+  // 広い画面では、はじめから盤面を大きく表示する(−/＋で変えられる)
+  const [zoom, setZoom] = useState(() => (window.innerWidth > 760 ? 1.2 : 1));
   const state = history.present;
   const single = isSingleRail(state);
   const paletteDrag = useRef<{ x: number; y: number } | null>(null);
@@ -274,6 +275,7 @@ export default function App() {
             selectedHole={selectedHole}
             probes={shown}
             brightness={brightness}
+            currents={sim.stats.current}
             flow={power && flowOn ? sim.stats.current : null}
             onTapHole={tapHole}
             onTapPart={(id) => {

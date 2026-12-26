@@ -1,17 +1,17 @@
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, 'Yu Gothic UI', sans-serif; background: #20262e; color: #e8eaed; }
-.app { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 12px; padding: 12px; }
-header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-h1 { font-size: 17px; margin: 0 12px 0 0; }
+body { margin: 0; font-size: 13px; font-family: system-ui, 'Yu Gothic UI', sans-serif; background: #20262e; color: #e8eaed; }
+.app { display: grid; grid-template-columns: 156px minmax(0, 1fr); gap: 6px; padding: 6px; }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+h1 { font-size: 14px; margin: 0 6px 0 0; }
 h2 { font-size: 14px; margin: 0 8px 0 0; }
-button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #56606d; background: #313945; color: inherit; cursor: pointer; }
+button { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid #56606d; background: #313945; color: inherit; cursor: pointer; }
 button:disabled { opacity: 0.4; cursor: default; }
 button.armed { border-color: #ffd60a; background: #4a4520; }
 button.power.on { background: #2b9348; border-color: #6fd58a; }
-.palette { display: flex; flex-direction: column; gap: 4px; align-self: start; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
-.palette button { display: flex; justify-content: space-between; gap: 8px; text-align: left; font-size: 13px; flex: none; user-select: none; }
+.palette { display: flex; flex-direction: column; gap: 3px; align-self: start; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
+.palette button { display: flex; justify-content: space-between; gap: 4px; text-align: left; font-size: 11px; padding: 3px 6px; flex: none; user-select: none; }
 .palette small { color: #a9b3bf; white-space: nowrap; }
-.scroll { overflow: auto; background: #2b323c; border-radius: 8px; padding: 6px; }
+.scroll { overflow: auto; background: #2b323c; border-radius: 8px; padding: 2px; }
 .board { display: block; touch-action: none; user-select: none; }
 .label { font-size: 10px; fill: #6b6a63; }
 .hole { fill: #55534b; }
@@ -25,7 +25,7 @@ button.power.on { background: #2b9348; border-color: #6fd58a; }
 .battery-text { fill: #fff; font-size: 14px; }
 .polarity { fill: #b00020; font-size: 11px; font-weight: bold; }
 .probe { cursor: grab; }
-.status { margin: 0 0 8px; min-height: 1.5em; font-size: 14px; }
+.status { margin: 0 0 3px; min-height: 1.4em; font-size: 12px; }
 .error { color: #ff8a8a; }
 .tester { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
 .tester output { font: 700 22px ui-monospace, Consolas, monospace; background: #c9d8b6; color: #18210f; padding: 4px 14px; border-radius: 6px; min-width: 170px; text-align: right; }
@@ -62,3 +62,4 @@ input[type='number'] { width: 80px; }
 /* ジャンパー線: 下が透けて見える緑の線に、濃い縁取り */
 .wire-edge { fill: none; stroke: #1f4233; stroke-width: 8; stroke-linecap: round; opacity: 0.45; }
 .wire.jumper { stroke-width: 5; opacity: 0.8; }
+.led-level { font-size: 12px; font-weight: 700; fill: #1a1d22; }

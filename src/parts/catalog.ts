@@ -126,3 +126,12 @@ export function ledBrightness(amps: number): number {
   if (amps < 2e-6) return 0;
   return Math.min(1, Math.max(0.2, Math.sqrt(amps / LED_MODEL.ratedAmps)));
 }
+
+/** 光っているLEDの上に出す表示。明るさの段階と電流値で、抵抗による違いを比べられる */
+export function ledLabel(amps: number): string {
+  if (ledBrightness(amps) === 0) return '';
+  const mA = amps * 1000;
+  if (mA < 1) return 'うっすら';
+  const word = mA < 8 ? '暗い' : mA < 15 ? 'ふつう' : mA <= 22 ? '明るい' : '明るすぎ';
+  return `${word} ${mA.toFixed(0)}mA`;
+}
