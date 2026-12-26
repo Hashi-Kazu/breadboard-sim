@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { holeName } from '../board/holes';
 import type { Part, Settings } from '../board/model';
 import { DEFAULT_LUX, DEFAULT_POSITION } from '../board/netlist';
 import { coilValues, DEFAULT_COIL, WIRE_METERS } from '../parts/coil';
@@ -36,7 +37,7 @@ export function Inspector({ part, amps, onChange, onReplace }: {
   return (
     <section className="panel" aria-label="選んだ部品">
       <h2>{t.label}</h2>
-      <p>{t.pins.map((pin, i) => `${pin}: ${part.legs[i]}`).join(' / ')}</p>
+      <p>{t.pins.map((pin, i) => `${pin}: ${holeName(part.legs[i])}`).join(' / ')}</p>
       {t.kind === 'led' && <LedGuide />}
       {part.damaged && (
         <p className="error">

@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { colX, connectedHoles, HEIGHT, hole, HOLES, isInnerRail, nearestHole, PITCH, ROWS, TRAY, WIDTH } from '../board/holes';
+import { BOARDS, colX, connectedHoles, hole, isBread, isInnerRail, nearestHole, PITCH, RAIL_HOLES, railX, ROWS, TRAY, universalY, visibleHoles, type BoardKind } from '../board/holes';
 import type { Part } from '../board/model';
 import { DEFAULT_POSITION } from '../board/netlist';
 import { colorBands } from '../parts/colorCode';
@@ -10,6 +10,7 @@ export const PROBE_COLORS: Record<ProbeColor, string> = { red: '#d62828', black:
 
 interface Props {
   parts: Part[];
+  kind: BoardKind;
   /** 電源ラインが上下1列 */
   single: boolean;
   zoom: number;
@@ -68,7 +69,9 @@ function Flow({ from, to, amps }: { from: Point; to: Point; amps: number }) {
 }
 
 export default function Board(props: Props) {
-  const { parts, single, selectedPart, selectedHole, probes, flow } = props;
+  const { parts, kind, single, selectedPart, selectedHole, probes, flow } = props;
+  const { cols, rows, width, height } = BOARDS[kind];
+  const holes = visibleHoles(kind, single);
   const svgRef = useRef<SVGSVGElement>(null);
   const start = useRef<{ drag: Drag; x: number; y: number; cx: number; cy: number; moved: boolean; pressed?: string } | null>(null);
   const [ghost, setGhost] = useState<{ drag: Drag; x: number; y: number; dx: number; dy: number } | null>(null);
@@ -81,11 +84,10 @@ export default function Board(props: Props) {
     if (direction) {
       e.preventDefault();
       const from = cursor ?? selectedHole ? hole((cursor ?? selectedHole)!) : null;
-      let best = from ? null : hole('a1');
+      let best = from ? null : holes[0];
       let bestScore = Infinity;
       if (from)
-        for (const h of HOLES) {
-          if (single && isInnerRail(h.id)) continue;
+        for (const h of holes) {
           const along = (h.x - from.x) * direction[0] + (h.y - from.y) * direction[1];
           const across = Math.abs((h.x - from.x) * direction[1]) + Math.abs((h.y - from.y) * direction[0]);
           if (along > 0 && along + across * 4 < bestScore) {
@@ -168,7 +170,7 @@ export default function Board(props: Props) {
     setGhost(null);
     if (!s) return;
     const p = svgPoint(svgRef.current!, e.clientX, e.clientY);
-    const near = nearestHole(p.x, p.y, PITCH, single);
+    const near = nearestHole(p.x, p.y, PITCH, single, kind);
     if (!s.moved) {
       if (props.aiming && near) props.onTapHole(near.id); // 置く場所を選んでいる間は、部品に重なっていても穴を優先する
       else if (s.drag.kind === 'part') props.onTapPart(s.drag.id, true);
@@ -223,7 +225,11 @@ export default function Board(props: Props) {
       const y = slot.y + (moving ? ghost!.dy : 0);
       const name = t.kind === 'battery' ? `単3×${t.value} ${t.value * 1.5}V` : t.kind === 'speaker' ? 'スピーカー8Ω' : t.kind === 'jack' ? 'ミニジャック' : t.kind === 'motor' ? 'モーター' : 'コイル';
       const current = props.currents[part.id] ?? 0;
-      const lead = (p: Point, dy: number) => `M${x + 108} ${y + dy} C ${x + 140} ${y + dy}, ${p.x - 30} ${p.y}, ${p.x} ${p.y}`;
+      // 左端の穴へ縦に長く下ろす線は、行の名前(a〜j)に重ならないよう、穴のすぐ左を通す
+      const lead = (p: Point, dy: number) =>
+        p.x - x < 220 && Math.abs(p.y - y - dy) > 80
+          ? `M${x + 108} ${y + dy} C ${p.x + 14} ${y + dy}, ${p.x - 16} ${p.y}, ${p.x} ${p.y}`
+          : `M${x + 108} ${y + dy} C ${x + 140} ${y + dy}, ${p.x - 30} ${p.y}, ${p.x} ${p.y}`;
       return (
         <>
           <path d={lead(a, 14)} className="lead" stroke="#d62828" />
@@ -444,12 +450,12 @@ export default function Board(props: Props) {
       className={props.aiming ? 'board aiming' : 'board'}
       tabIndex={0}
       role="application"
-      aria-label={`ブレッドボード。部品${parts.length}個。矢印キーで穴を選び、Enterで決定`}
+      aria-label={`${BOARDS[kind].label}。部品${parts.length}個。矢印キーで穴を選び、Enterで決定`}
       onKeyDown={key}
       onBlur={() => setCursor(null)}
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-      width={WIDTH * props.zoom}
-      height={HEIGHT * props.zoom}
+      viewBox={`0 0 ${width} ${height}`}
+      width={width * props.zoom}
+      height={height * props.zoom}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -460,24 +466,38 @@ export default function Board(props: Props) {
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <rect x={TRAY} y={4} width={WIDTH - TRAY - 4} height={HEIGHT - 8} rx={8} fill="#f1efe6" />
-      <rect x={TRAY} y={152} width={WIDTH - TRAY - 4} height={16} fill="#d8d5c8" />
-      {([['T+', 10], ['T-', 46], ['B+', 274], ['B-', 310]] as const).filter(([rail]) => !single || !isInnerRail(rail)).map(([rail, y]) => (
-        <g key={rail}>
-          <line x1={colX(1)} x2={colX(61)} y1={y} y2={y} stroke={rail[1] === '+' ? '#d62828' : '#1d4ed8'} strokeWidth={1.5} />
-          <text x={TRAY + 6} y={hole(`${rail}1`).y + 4} className="label">{rail[1] === '+' ? '＋' : '−'}</text>
-        </g>
-      ))}
-      {ROWS.map((r) => (
-        <text key={r} x={TRAY + 8} y={hole(`${r}1`).y + 4} className="label">{r}</text>
-      ))}
-      {Array.from({ length: 63 }, (_, i) => i + 1)
-        .filter((n) => n === 1 || n % 5 === 0)
-        .map((n) => (
-          <text key={n} x={colX(n - 1)} y={60} textAnchor="middle" className="label">{n}</text>
-        ))}
-      {HOLES.filter((h) => !single || !isInnerRail(h.id)).map((h) => (
-        <rect key={h.id} data-hole={h.id} x={h.x - 3} y={h.y - 3} width={6} height={6} rx={1.5} className={highlighted.has(h.id) ? 'hole lit' : 'hole'} />
+      {isBread(kind) ? (
+        <>
+          <rect x={TRAY} y={4} width={width - TRAY - 4} height={height - 8} rx={8} fill="#f1efe6" />
+          <rect x={TRAY} y={152} width={width - TRAY - 4} height={16} fill="#d8d5c8" />
+          {([['T+', 10], ['T-', 46], ['B+', 274], ['B-', 310]] as const).filter(([rail]) => !single || !isInnerRail(rail)).map(([rail, y]) => (
+            <g key={rail}>
+              <line x1={railX(1) - PITCH} x2={railX(RAIL_HOLES) + PITCH} y1={y} y2={y} stroke={rail[1] === '+' ? '#d62828' : '#1d4ed8'} strokeWidth={1.5} />
+              <text x={TRAY + 6} y={hole(`${rail}1`).y + 4} className="label">{rail[1] === '+' ? '＋' : '−'}</text>
+            </g>
+          ))}
+          {ROWS.map((r) => (
+            <text key={r} x={TRAY + 8} y={hole(`${r}1`).y + 4} className="label">{r}</text>
+          ))}
+          {Array.from({ length: cols }, (_, i) => i + 1)
+            .filter((n) => n === 1 || n % 5 === 0)
+            .map((n) => (
+              <text key={n} x={colX(n - 1)} y={60} textAnchor="middle" className="label">{n}</text>
+            ))}
+        </>
+      ) : (
+        <>
+          <rect x={TRAY} y={4} width={width - TRAY - 4} height={universalY(rows) + 14} rx={3} className="perfboard" />
+          {[1, ...Array.from({ length: Math.floor(cols / 5) }, (_, i) => (i + 1) * 5)].map((n) => (
+            <text key={n} x={colX(n - 1)} y={24} textAnchor="middle" className="label">{n}</text>
+          ))}
+          {[1, ...Array.from({ length: Math.floor(rows / 5) }, (_, i) => (i + 1) * 5)].map((n) => (
+            <text key={n} x={TRAY + 11} y={universalY(n) + 4} textAnchor="middle" className="label">{n}</text>
+          ))}
+        </>
+      )}
+      {holes.map((h) => (
+        <rect key={h.id} data-hole={h.id} x={h.x - 3} y={h.y - 3} width={6} height={6} rx={1.5} className={`hole${isBread(kind) ? '' : ' pad'}${highlighted.has(h.id) ? ' lit' : ''}`} />
       ))}
 
       {props.preview && (props.preview.legs ?? [props.preview.at]).map((id) => (

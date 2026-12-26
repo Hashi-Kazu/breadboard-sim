@@ -81,3 +81,26 @@ test.describe('スマホ', () => {
     await expect(page.locator('.chip.armed')).toHaveCount(0);
   });
 });
+
+test('ファイルを開いても、ほかの基板に組んだ回路は消えない。保存ファイルには表示中の基板だけが入る', async ({ page }) => {
+  await open(page, [{ id: 'r', type: 'r51', legs: ['a10', 'a14'] }]);
+  const select = page.getByRole('combobox', { name: '基板', exact: true });
+  await select.selectOption('u15x15');
+  await page.getByRole('button', { name: 'メニュー' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'ファイルに保存' }).click()]);
+  let text = '';
+  for await (const part of await download.createReadStream()) text += part;
+  expect(JSON.parse(text).board).toMatchObject({ board: 'u15x15', parts: [] });
+  expect(JSON.parse(text).board.shelf).toBeUndefined();
+  await page.locator('input[type=file]').setInputFiles({ name: 'a.json', mimeType: 'application/json', buffer: (globalThis as any).Buffer.from(text) });
+  await select.selectOption('bread');
+  await expect(page.locator('[data-type="r51"]')).toHaveCount(1);
+});
+
+test('読めない保存データは、上書きする前に取っておく', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('breadboard-sim:v1', '{"こわれた'));
+  await page.reload();
+  await expect(page.locator('.board')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('breadboard-sim:v1:unreadable'))).toBe('{"こわれた');
+});

@@ -99,10 +99,10 @@ describe('直流解析', () => {
 });
 
 describe('ブレッドボード', () => {
-  it('穴は830個で、a〜eの列は5穴がつながり、f〜jとは分かれている', () => {
-    expect(HOLES).toHaveLength(830);
+  it('穴は310個で、a〜eの列は5穴がつながり、f〜jとは分かれている', () => {
+    expect(HOLES).toHaveLength(310);
     expect(connectedHoles('c7')).toEqual(['a7', 'b7', 'c7', 'd7', 'e7']);
-    expect(connectedHoles('T+1')).toHaveLength(50);
+    expect(connectedHoles('T+1')).toHaveLength(20);
     expect(connectedHoles('T+1')).not.toContain('B+1');
   });
 

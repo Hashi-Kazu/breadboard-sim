@@ -6,6 +6,8 @@
   --live: #d9480f; --warn: #fdf0cf; --warn-line: #e3c36b; --bad: #a61b1b;
 }
 * { box-sizing: border-box; }
+/* スクロールバーの有無で盤面の大きさが行き来しないようにする */
+html { scrollbar-gutter: stable; }
 body { margin: 0; font-size: 13px; line-height: 1.5; font-family: 'BIZ UDPGothic', 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', system-ui, sans-serif; background: var(--paper); color: var(--ink); }
 h1, h2, h3, p, dl, dd { margin: 0; }
 h1 { font-size: 15px; line-height: 1.2; }
@@ -62,7 +64,13 @@ aside { align-self: start; position: sticky; top: 43px; max-height: calc(100vh -
 .chip small { color: var(--soft); font-size: 10px; font-variant-numeric: tabular-nums; }
 .chip:disabled svg { opacity: 0.35; }
 
-/* 作業机 */
+/* 作業机。幅があれば、計器を盤面の右に並べる */
+main { container-type: inline-size; min-width: 0; }
+.work > div { min-width: 0; }
+@container (min-width: 960px) {
+  .work.beside { display: grid; grid-template-columns: minmax(0, 1fr) 312px; gap: 10px; align-items: start; }
+  .work.beside > .tools { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+}
 .bench { border-radius: 10px; overflow: hidden; background-color: var(--mat); }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding: 5px 8px; background: var(--mat-deep); color: #fff; }
 .bar button { background: transparent; border-color: rgb(255 255 255 / 0.35); color: #fff; min-height: 28px; padding: 2px 9px; }
@@ -72,7 +80,7 @@ aside { align-self: start; position: sticky; top: 43px; max-height: calc(100vh -
 .now { flex: 1 1 320px; display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .status { flex: 1; font-size: 12px; }
 .status.aiming { font-weight: 700; color: #ffe066; }
-.scroll { overflow-x: auto; overflow-y: hidden; background: linear-gradient(var(--mat-line) 1px, transparent 1px) 0 0 / 100% 19.2px, linear-gradient(90deg, var(--mat-line) 1px, transparent 1px) 0 0 / 19.2px 100%; background-attachment: local; }
+.scroll { overflow-x: auto; overflow-y: hidden; background: linear-gradient(var(--mat-line) 1px, transparent 1px) 0 0 / 100% var(--cell, 19.2px), linear-gradient(90deg, var(--mat-line) 1px, transparent 1px) 0 0 / var(--cell, 19.2px) 100%; background-attachment: local; }
 
 /* 盤面の下 */
 .notice { background: var(--warn); border-radius: 8px; padding: 6px 10px; margin-bottom: 6px; }
@@ -113,11 +121,14 @@ aside { align-self: start; position: sticky; top: 43px; max-height: calc(100vh -
 kbd { font: inherit; font-weight: 700; }
 
 /* 盤面の絵 */
-.board { display: block; touch-action: none; user-select: none; cursor: grab; }
+.board { display: block; margin: 0 auto; touch-action: none; user-select: none; cursor: grab; }
 .board.aiming, .board.aiming .part, .board.aiming .leg { cursor: crosshair; }
 .board:focus-visible { outline-offset: -3px; }
 .label { font-size: 10px; fill: #6b6a63; }
 .hole { fill: #55534b; }
+/* ユニバーサル基板: 1穴ずつ独立した銅の輪 */
+.perfboard { fill: #ecd9ae; stroke: #c9ad72; }
+.hole.pad { stroke: #b87333; stroke-width: 2; }
 .hole.lit { fill: #ffb703; stroke: #fb8500; stroke-width: 3; }
 .preview { fill: #2f9e4455; stroke: #2b8a3e; stroke-width: 2; pointer-events: none; }
 .preview.blocked { fill: #e0313144; stroke: #c92a2a; }

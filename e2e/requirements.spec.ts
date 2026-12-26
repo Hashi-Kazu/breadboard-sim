@@ -28,7 +28,7 @@ test('電源ラインは上が＋、下が−の1列ずつ', async ({ page }) =>
 test('LEDは左がK・右がAで置かれ、印は＋と−だけ、文字は出ない', async ({ page }) => {
   await open(page, checker('led-blue', 'A').filter((p) => p.id !== 'd'));
   await page.getByTestId('palette-led-red').click();
-  const at = await box(page, '[data-hole="d30"]');
+  const at = await box(page, '[data-hole="d21"]');
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
   const led = page.locator('[data-type="led-red"]');
   await expect(led.locator('text')).toHaveText(['＋', '−']);
@@ -97,12 +97,20 @@ test('モーターは電源ONで回り、逆につなぐと逆に回る', async 
   }
 });
 
-test('盤面は1.2倍で表示する(穴の間隔が19.2px)', async ({ page }) => {
-  await page.goto('/');
-  const a = await box(page, '[data-hole="a1"]');
-  const b = await box(page, '[data-hole="a11"]');
-  expect((b.x - a.x) / 10).toBeCloseTo(19.2, 1);
-});
+for (const width of [1100, 1280, 1400, 1920])
+  test(`幅${width}pxで、盤面は横スクロールなしで1.2倍以上に広がる`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    const a = await box(page, '[data-hole="a1"]');
+    const b = await box(page, '[data-hole="a11"]');
+    expect((b.x - a.x) / 10).toBeGreaterThanOrEqual(19.2 - 0.1);
+    expect((b.x - a.x) / 10).toBeLessThanOrEqual(25.7); // 1.6倍まで
+    expect(await page.locator('.scroll').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    // 広い画面では、テスターが盤面の右に並ぶ
+    const tester = await box(page, '[aria-label="テスター"]');
+    const bench = await box(page, '.bench');
+    if (width >= 1280) expect(tester.x).toBeGreaterThanOrEqual(bench.x + bench.width);
+  });
 
 test('部品の数は、はじめは無制限。メニューで制限できる', async ({ page }) => {
   await open(page, [{ id: 'r', type: 'r10', legs: ['a10', 'a14'] }]);

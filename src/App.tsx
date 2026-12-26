@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { isInnerRail, nearestHole, WIDTH } from './board/holes';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { BOARDS, holeName, isBread, isHole, isInnerRail, nearestHole, PITCH, type BoardKind } from './board/holes';
 import {
-  addPart, commit, emptyBoard, initHistory, isSingleRail, usesInnerRail, moveLeg, movePart, occupant, redo, remaining, removePart, rotatePart, undo,
+  addPart, boardKind, commit, emptyBoard, initHistory, isSingleRail, openBoard, usesInnerRail, moveLeg, movePart, redo, remaining, removePart, rotatePart, switchBoard, undo,
   updatePart, updateSettings, type BoardState, type History, type Settings,
 } from './board/model';
 import { ledBrightness, partType } from './parts/catalog';
@@ -16,7 +16,8 @@ import { FaultPanel, Inspector, JackPanel, Scope, TaskPanel } from './ui/Panels'
 import { useSimulation } from './ui/useSimulation';
 
 const MODES: [TesterMode, string][] = [['voltage', '電圧'], ['current', '電流'], ['resistance', '抵抗'], ['continuity', '導通']];
-const BLOCKED = 'そこには挿せません。1つの穴に挿せる足は1本だけです。';
+const probesFor = (kind: BoardKind): Record<ProbeColor, string> =>
+  isBread(kind) ? { red: 'T+13', black: 'B-13', ch1: 'a10', ch2: 'a20' } : { red: 'U10-3', black: 'U13-3', ch1: 'U10-8', ch2: 'U13-8' };
 
 // ブラウザの設定によっては保存領域を使えない。その場合も動くようにする
 const read = (key: string) => {
@@ -34,7 +35,13 @@ const write = (key: string, value: string) => {
     return false;
   }
 };
-const stored = () => parse(read(STORAGE_KEY) ?? '') ?? emptyBoard();
+const stored = () => {
+  const text = read(STORAGE_KEY);
+  const board = parse(text ?? '');
+  // 読めないデータは、空の盤面で上書きされる前に別の場所へ取っておく
+  if (text && !board) write(`${STORAGE_KEY}:unreadable`, text);
+  return board ?? emptyBoard();
+};
 const storedProgress = (): string[] => {
   try {
     const list = JSON.parse(read(PROGRESS_KEY) ?? '[]');
@@ -51,7 +58,7 @@ export default function App() {
   const [selectedHole, setSelectedHole] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
   const [mode, setMode] = useState<TesterMode | null>(null);
-  const [probes, setProbes] = useState<Record<ProbeColor, string>>({ red: 'T+25', black: 'T-25', ch1: 'a20', ch2: 'a40' });
+  const [probes, setProbes] = useState<Record<ProbeColor, string>>({ red: 'T+13', black: 'T-13', ch1: 'a10', ch2: 'a20' });
   const [nextProbe, setNextProbe] = useState<'red' | 'black'>('red');
   const [scopeOn, setScopeOn] = useState(false);
   const [picking, setPicking] = useState<'ch1' | 'ch2' | null>(null);
@@ -69,10 +76,15 @@ export default function App() {
   const [done, setDone] = useState(storedProgress);
   const [flowOn, setFlowOn] = useState(false);
   const [message, setMessage] = useState('');
-  // 広い画面では、はじめから盤面を大きく表示する(−/＋で変えられる)
-  const [zoom, setZoom] = useState(() => (window.innerWidth > 760 ? 1.2 : 1));
+  /** 「−」「＋」「全体」で選んだ大きさ。null のときは画面に合わせる */
+  const [chosenZoom, setZoom] = useState<number | null>(null);
+  const [autoZoom, setAutoZoom] = useState(() => (window.innerWidth > 760 ? 1.2 : 1));
+  const zoom = chosenZoom ?? autoZoom;
   const state = history.present;
   const single = isSingleRail(state);
+  const kind = boardKind(state);
+  const universal = !isBread(kind);
+  const BLOCKED = universal ? 'そこには挿せません。部品の足は1つの穴に1本だけです(線は重ねられます)。' : 'そこには挿せません。1つの穴に挿せる足は1本だけです。';
   const paletteDrag = useRef<{ x: number; y: number } | null>(null);
 
   // 値の変更や故障は、元に戻す履歴に残さない
@@ -188,7 +200,7 @@ export default function App() {
       const svg = document.elementFromPoint(e.clientX, e.clientY)?.closest<SVGSVGElement>('svg.board');
       if (!svg) return null;
       const p = svgPoint(svg, e.clientX, e.clientY);
-      return nearestHole(p.x, p.y, undefined, single)?.id ?? null;
+      return nearestHole(p.x, p.y, undefined, single, kind)?.id ?? null;
     };
     const onMove = (e: PointerEvent) => setHover(under(e));
     const onUp = (e: PointerEvent) => {
@@ -214,15 +226,44 @@ export default function App() {
     };
   });
 
+  // 盤面の大きさを、空いている幅と高さに合わせる。小さい画面では、押しやすさのため縮めずに横へスクロールする
+  useEffect(() => {
+    const el = scroll.current;
+    if (!el) return;
+    const { width, height } = BOARDS[kind];
+    const resize = () => {
+      if (window.innerWidth <= 760) return setAutoZoom(1);
+      setAutoZoom(Math.max(1.2, Math.min(1.6, (el.clientWidth - 2) / width, (window.innerHeight - 150) / height)));
+    };
+    resize();
+    const watch = new ResizeObserver(resize);
+    watch.observe(el);
+    window.addEventListener('resize', resize);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', resize);
+    };
+  }, [kind]);
+
+  // 基板を替えたら、前の基板の穴を指しているものを片付ける
+  useEffect(() => {
+    setPower(false);
+    setZoom(null);
+    setSelectedPart(null);
+    setSelectedHole(null);
+    setNextProbe('red');
+    setProbes((p) => (Object.values(p).every((id) => isHole(id, kind)) ? p : probesFor(kind)));
+  }, [kind]);
+
   // 1列のボードには上の−と下の＋のラインが無いので、そこにある棒は反対側の同じ極のラインへ移す
   useEffect(() => {
-    if (!single) return;
+    if (!single || universal) return;
     const visible = (id: string) => id.replace('T-', 'B-').replace('B+', 'T+');
     setProbes((p) =>
       Object.values(p).some(isInnerRail) ? { red: visible(p.red), black: visible(p.black), ch1: visible(p.ch1), ch2: visible(p.ch2) } : p,
     );
     setSelectedHole((h) => (h && isInnerRail(h) ? null : h));
-  }, [single]);
+  }, [single, universal]);
 
   // これから挿す足の位置を、置く前に見せる
   let preview: { at: string; legs: string[] | null } | null = null;
@@ -249,19 +290,20 @@ export default function App() {
       return;
     }
     setSelectedHole(id);
-    setSelectedPart(occupant(state.parts, id)?.id ?? null);
+    const here = state.parts.filter((p) => p.legs.includes(id));
+    setSelectedPart((here.find((p) => !WIRE_KINDS.includes(partType(p.type).kind)) ?? here[0])?.id ?? null);
   };
 
   const exportFile = () => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([serialize(state)], { type: 'application/json' }));
+    a.href = URL.createObjectURL(new Blob([serialize({ ...state, shelf: undefined })], { type: 'application/json' }));
     a.download = 'breadboard.json';
     a.click();
     URL.revokeObjectURL(a.href);
   };
   const importFile = async (file: File) => {
     const board = parse(await file.text());
-    apply(board, 'このファイルは読み込めません。このアプリで書き出したJSONを選んでください。');
+    apply(board && openBoard(state, board), 'このファイルは読み込めません。このアプリで書き出したJSONを選んでください。');
     if (!board) return;
     setPower(false);
     setArmed(null);
@@ -282,11 +324,11 @@ export default function App() {
       : wiring
         ? 'もう一方の端を挿す穴をクリック(タップ)してください。'
         : selected
-          ? `${partType(selected.type).label}: 足の穴 ${selected.legs.join(' と ')}`
+          ? `${partType(selected.type).label}: 足の穴 ${selected.legs.map(holeName).join(' と ')}`
           : selectedHole
-            ? `${selectedHole}: 色の付いた穴は内部でつながっています`
+            ? universal ? `${holeName(selectedHole)}: ほかの穴とはつながっていません。同じ穴に線を挿すと、はんだ付けしたことになります` : `${selectedHole}: 色の付いた穴は内部でつながっています`
             : '部品を選んで、盤面の穴をクリック(タップ)すると置けます。';
-  const fit = () => scroll.current && setZoom((scroll.current.clientWidth - 2) / WIDTH);
+  const fit = () => scroll.current && setZoom((scroll.current.clientWidth - 2) / BOARDS[kind].width);
   const has = (kind: string) => state.parts.some((p) => partType(p.type).kind === kind);
 
   return (
@@ -304,6 +346,19 @@ export default function App() {
           <button aria-pressed={!learning} onClick={() => setLearning(false)}>自由に実験</button>
           <button aria-pressed={learning} onClick={() => setLearning(true)}>課題に挑戦</button>
         </div>
+        <label>
+          基板
+          <select
+            value={kind}
+            onChange={(e) => {
+              apply(switchBoard(state, e.target.value as BoardKind));
+              arm(null);
+              if (scroll.current) scroll.current.scrollLeft = 0;
+            }}
+          >
+            {(Object.keys(BOARDS) as BoardKind[]).filter((k) => k !== 'wide' || kind === 'wide' || state.shelf?.wide).map((k) => <option key={k} value={k}>{BOARDS[k].label}</option>)}
+          </select>
+        </label>
         <div className="group end">
           <button onClick={() => help.current?.showModal()}>使い方</button>
           <button popoverTarget="menu">メニュー</button>
@@ -330,7 +385,7 @@ export default function App() {
             部品の数を制限する
           </label>
           <label title={usesInnerRail(state.parts) ? '上の−か下の＋の列に部品があるため、切り替えられません' : ''}>
-            <input type="checkbox" checked={single} disabled={usesInnerRail(state.parts)} onChange={(e) => apply({ ...state, singleRail: e.target.checked })} />
+            <input type="checkbox" checked={single} disabled={universal || usesInnerRail(state.parts)} onChange={(e) => apply({ ...state, singleRail: e.target.checked })} />
             電源ラインを上下1列にする
           </label>
         </div>
@@ -370,141 +425,153 @@ export default function App() {
         {!saved && <p className="notice">このブラウザでは自動保存できません。メニューの「ファイルに保存」を使ってください。</p>}
         {power && sim.speed < 0.8 && <p className="notice">計算が追いつかず、実時間の約{Math.round(sim.speed * 100)}%の速さで動いています。</p>}
 
-        <div className="bench">
-          <div className="bar">
-            <div className="now">
-              <p className={aiming ? 'status aiming' : 'status'} role="status">{message || guide}</p>
-              {aiming && <button onClick={() => arm(null)}>{wiring ? 'このまま' : 'やめる'}</button>}
+        <div className={kind === 'wide' ? 'work' : 'work beside'}>
+          <div>
+            <div className="bench">
+              <div className="bar">
+                <div className="now">
+                  <p className={aiming ? 'status aiming' : 'status'} role="status">{message || guide}</p>
+                  {aiming && <button onClick={() => arm(null)}>{wiring ? 'このまま' : 'やめる'}</button>}
+                </div>
+                <div className="group">
+                  <button onClick={rotate} disabled={!selected}>回転</button>
+                  <button onClick={remove} disabled={!selected}>削除</button>
+                </div>
+                <label className="toggle">
+                  <input type="checkbox" checked={flowOn} onChange={(e) => setFlowOn(e.target.checked)} />
+                  電流の流れ
+                </label>
+                <div className="group">
+                  <button onClick={() => setZoom(Math.max(Math.min(zoom, 0.3), zoom - 0.2))} aria-label="縮小">−</button>
+                  <button onClick={fit}>全体</button>
+                  <button onClick={() => setZoom(Math.min(2.4, zoom + 0.2))} aria-label="拡大">＋</button>
+                </div>
+              </div>
+              <div className="scroll" ref={scroll} style={{ '--cell': `${PITCH * zoom}px` } as CSSProperties}>
+                <Board
+                  parts={state.parts}
+                  kind={kind}
+                  single={single}
+                  zoom={zoom}
+                  selectedPart={selectedPart}
+                  selectedHole={selectedHole}
+                  probes={shown}
+                  brightness={brightness}
+                  currents={power ? sim.stats.current : {}}
+                  flow={power && flowOn ? sim.stats.current : null}
+                  preview={preview}
+                  aiming={aiming}
+                  onHover={setHover}
+                  onTapHole={tapHole}
+                  onTapPart={(id, body) => {
+                    const part = state.parts.find((p) => p.id === id);
+                    if (body && part?.type === 'slide') change(id, { on: !part.settings?.on });
+                    setSelectedPart(id);
+                    setSelectedHole(null);
+                    setWiring(null);
+                    setMessage('');
+                  }}
+                  onTapEmpty={() => {
+                    setSelectedPart(null);
+                    setSelectedHole(null);
+                    setMessage('');
+                  }}
+                  onPress={(id, on) => change(id, { on })}
+                  onMoveLeg={(id, leg, to) => apply(moveLeg(state, id, leg, to))}
+                  onMovePart={(id, dx, dy) => apply(movePart(state, id, dx, dy))}
+                  onMoveProbe={(probe, to) => setProbes((p) => ({ ...p, [probe]: to }))}
+                />
+              </div>
             </div>
-            <div className="group">
-              <button onClick={rotate} disabled={!selected}>回転</button>
-              <button onClick={remove} disabled={!selected}>削除</button>
-            </div>
-            <label className="toggle">
-              <input type="checkbox" checked={flowOn} onChange={(e) => setFlowOn(e.target.checked)} />
-              電流の流れ
-            </label>
-            <div className="group">
-              <button onClick={() => setZoom((z) => Math.max(Math.min(z, 0.3), z - 0.2))} aria-label="縮小">−</button>
-              <button onClick={fit}>全体</button>
-              <button onClick={() => setZoom((z) => Math.min(2.4, z + 0.2))} aria-label="拡大">＋</button>
-            </div>
-          </div>
-          <div className="scroll" ref={scroll}>
-            <Board
+
+            <FaultPanel
+              faults={sim.faults}
               parts={state.parts}
-              single={single}
-              zoom={zoom}
-              selectedPart={selectedPart}
-              selectedHole={selectedHole}
-              probes={shown}
-              brightness={brightness}
-              currents={power ? sim.stats.current : {}}
-              flow={power && flowOn ? sim.stats.current : null}
-              preview={preview}
-              aiming={aiming}
-              onHover={setHover}
-              onTapHole={tapHole}
-              onTapPart={(id, body) => {
-                const part = state.parts.find((p) => p.id === id);
-                if (body && part?.type === 'slide') change(id, { on: !part.settings?.on });
-                setSelectedPart(id);
-                setSelectedHole(null);
-                setWiring(null);
-                setMessage('');
-              }}
-              onTapEmpty={() => {
-                setSelectedPart(null);
-                setSelectedHole(null);
-                setMessage('');
-              }}
-              onPress={(id, on) => change(id, { on })}
-              onMoveLeg={(id, leg, to) => apply(moveLeg(state, id, leg, to))}
-              onMovePart={(id, dx, dy) => apply(movePart(state, id, dx, dy))}
-              onMoveProbe={(probe, to) => setProbes((p) => ({ ...p, [probe]: to }))}
+              working={working}
+              onSelect={setSelectedPart}
+              onReplaceAll={() => patch((board) => ({ ...board, parts: board.parts.map(({ damaged, ...p }) => p) }))}
             />
+
+            {!state.parts.length && !learning && universal && (
+              <section className="welcome" aria-label="はじめに">
+                <h2>ユニバーサル基板は、穴どうしがつながっていません</h2>
+                <p>部品を挿したら、足と同じ穴に線の端を挿してつなぎます。これが、はんだ付けの代わりです。線には「スズめっき線」や「ジャンパーワイヤー」を使います。</p>
+              </section>
+            )}
+            {!state.parts.length && !learning && !universal && (
+              <section className="welcome" aria-label="はじめに">
+                <h2>まずは見本を置いて、電源を入れてみましょう</h2>
+                <Samples onLoad={openSample} />
+                <p>自分で組むときは、部品をクリックしてから、挿したい穴をクリックします。</p>
+              </section>
+            )}
+
           </div>
-        </div>
 
-        <FaultPanel
-          faults={sim.faults}
-          parts={state.parts}
-          working={working}
-          onSelect={setSelectedPart}
-          onReplaceAll={() => patch((board) => ({ ...board, parts: board.parts.map(({ damaged, ...p }) => p) }))}
-        />
+          <div className="tools">
+            {selected ? (
+              <Inspector
+                part={selected}
+                amps={power ? sim.stats.current[selected.id] : undefined}
+                onChange={(s) => change(selected.id, s)}
+                onReplace={() => patch((board) => updatePart(board, selected.id, { damaged: undefined }))}
+              />
+            ) : (
+              <section className="panel" aria-label="選んだ部品">
+                <h2>選んだ部品</h2>
+                <p className="muted">盤面の部品をクリックすると、足の位置や操作がここに出ます。</p>
+              </section>
+            )}
 
-        {!state.parts.length && !learning && (
-          <section className="welcome" aria-label="はじめに">
-            <h2>まずは見本を置いて、電源を入れてみましょう</h2>
-            <Samples onLoad={openSample} />
-            <p>自分で組むときは、部品をクリックしてから、挿したい穴をクリックします。</p>
-          </section>
-        )}
-
-        <div className="tools">
-          {selected ? (
-            <Inspector
-              part={selected}
-              amps={power ? sim.stats.current[selected.id] : undefined}
-              onChange={(s) => change(selected.id, s)}
-              onReplace={() => patch((board) => updatePart(board, selected.id, { damaged: undefined }))}
-            />
-          ) : (
-            <section className="panel" aria-label="選んだ部品">
-              <h2>選んだ部品</h2>
-              <p className="muted">盤面の部品をクリックすると、足の位置や操作がここに出ます。</p>
+            <section className="panel tester" aria-label="テスター">
+              <h2>テスター</h2>
+              <div className="group">
+                <button aria-pressed={mode === null} onClick={() => setMode(null)}>使わない</button>
+                {MODES.map(([key, label]) => (
+                  <button key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>{label}</button>
+                ))}
+              </div>
+              {reading ? (
+                <>
+                  <output data-testid="reading" className={reading.ok ? '' : 'error'}>{reading.text}</output>
+                  <p>
+                    赤 {holeName(probes.red)}、黒 {holeName(probes.black)}。次に穴をクリックすると、{nextProbe === 'red' ? '赤' : '黒'}の棒を当てます。
+                    {mode === 'current' && ' 電流は、回路を切ったところに割り込ませて測ります。電池の両端に直接当てるとショートします。'}
+                  </p>
+                </>
+              ) : (
+                <p className="muted">電圧や抵抗を測るときに、種類を選びます。</p>
+              )}
             </section>
-          )}
 
-          <section className="panel tester" aria-label="テスター">
-            <h2>テスター</h2>
-            <div className="group">
-              <button aria-pressed={mode === null} onClick={() => setMode(null)}>使わない</button>
-              {MODES.map(([key, label]) => (
-                <button key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>{label}</button>
-              ))}
-            </div>
-            {reading ? (
-              <>
-                <output data-testid="reading" className={reading.ok ? '' : 'error'}>{reading.text}</output>
-                <p>
-                  赤 {probes.red}、黒 {probes.black}。次に穴をクリックすると、{nextProbe === 'red' ? '赤' : '黒'}の棒を当てます。
-                  {mode === 'current' && ' 電流は、回路を切ったところに割り込ませて測ります。電池の両端に直接当てるとショートします。'}
-                </p>
-              </>
-            ) : (
-              <p className="muted">電圧や抵抗を測るときに、種類を選びます。</p>
-            )}
-          </section>
-
-          <section className="panel" aria-label="オシロスコープ">
-            <label>
-              <input type="checkbox" checked={scopeOn} onChange={(e) => setScopeOn(e.target.checked)} />
-              オシロスコープ(2ch)
-            </label>
-            {scopeOn ? (
-              <>
-                <button className={picking === 'ch1' ? 'armed' : ''} onClick={() => { arm(null); setPicking('ch1'); }}>CH1(黄): {probes.ch1}</button>
-                <button className={picking === 'ch2' ? 'armed' : ''} onClick={() => { arm(null); setPicking('ch2'); }}>CH2(水色): {probes.ch2}</button>
-                <Scope trace={sim.trace} span={span} onSpan={setSpan} />
-                <p>電圧は電池の−側を基準にしています。</p>
-              </>
-            ) : (
-              <p className="muted">電圧の変化を波形で見るときに使います。</p>
-            )}
-          </section>
-
-          {(has('speaker') || has('jack') || has('coil')) && (
-            <section className="panel" aria-label="音">
-              <button aria-pressed={sim.sound} onClick={sim.toggleSound}>音 {sim.sound ? 'ON' : 'OFF'}</button>
+            <section className="panel" aria-label="オシロスコープ">
               <label>
-                音量
-                <input type="range" min={0} max={1} step={0.05} value={sim.volume} onChange={(e) => sim.setVolume(Number(e.target.value))} />
+                <input type="checkbox" checked={scopeOn} onChange={(e) => setScopeOn(e.target.checked)} />
+                オシロスコープ(2ch)
               </label>
+              {scopeOn ? (
+                <>
+                  <button className={picking === 'ch1' ? 'armed' : ''} onClick={() => { arm(null); setPicking('ch1'); }}>CH1(黄): {holeName(probes.ch1)}</button>
+                  <button className={picking === 'ch2' ? 'armed' : ''} onClick={() => { arm(null); setPicking('ch2'); }}>CH2(水色): {holeName(probes.ch2)}</button>
+                  <Scope trace={sim.trace} span={span} onSpan={setSpan} />
+                  <p>電圧は電池の−側を基準にしています。</p>
+                </>
+              ) : (
+                <p className="muted">電圧の変化を波形で見るときに使います。</p>
+              )}
             </section>
-          )}
-          {has('jack') && <JackPanel onInput={sim.setInput} />}
+
+            {(has('speaker') || has('jack') || has('coil')) && (
+              <section className="panel" aria-label="音">
+                <button aria-pressed={sim.sound} onClick={sim.toggleSound}>音 {sim.sound ? 'ON' : 'OFF'}</button>
+                <label>
+                  音量
+                  <input type="range" min={0} max={1} step={0.05} value={sim.volume} onChange={(e) => sim.setVolume(Number(e.target.value))} />
+                </label>
+              </section>
+            )}
+            {has('jack') && <JackPanel onInput={sim.setInput} />}
+          </div>
         </div>
       </main>
 
