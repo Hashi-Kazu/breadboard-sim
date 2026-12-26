@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { connectedHoles, HOLES } from '../src/board/holes';
 import { addPart, commit, emptyBoard, initHistory, moveLeg, movePart, redo, remaining, rotatePart, undo, type BoardState, type Part } from '../src/board/model';
 import { solveBoard } from '../src/board/netlist';
+import { ledBrightness } from '../src/parts/catalog';
 import { colorBands } from '../src/parts/colorCode';
 import { solveDC } from '../src/sim/solver';
 import { measure } from '../src/tester/tester';
@@ -34,6 +35,14 @@ describe('直流解析', () => {
     const i = solved(ledCircuit).current('d');
     expect(i).toBeGreaterThan(0.018);
     expect(i).toBeLessThan(0.021);
+  });
+
+  it('1.5Vの電池1本では、抵抗なしでもうっすら光る程度', () => {
+    const i = solved([p('bat', 'bat1', 'T+1', 'T-1'), p('d', 'led-red', 'T+3', 'T-3')]).current('d');
+    expect(i).toBeLessThan(0.001);
+    expect(ledBrightness(i)).toBeGreaterThan(0);
+    expect(ledBrightness(i)).toBeLessThan(0.3);
+    expect(ledBrightness(0)).toBe(0);
   });
 
   it('LEDを逆向きにすると電流が流れない (1µA未満)', () => {

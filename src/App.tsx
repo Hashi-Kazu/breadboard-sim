@@ -4,7 +4,7 @@ import {
   addPart, commit, emptyBoard, initHistory, isSingleRail, usesInnerRail, moveLeg, movePart, occupant, redo, remaining, removePart, rotatePart, undo,
   updatePart, updateSettings, type BoardState, type History, type Settings,
 } from './board/model';
-import { LED_MODEL, PART_TYPES, partType } from './parts/catalog';
+import { ledBrightness, PART_TYPES, partType } from './parts/catalog';
 import { parse, PROGRESS_KEY, serialize, STORAGE_KEY } from './store/save';
 import { format, measure, type TesterMode } from './tester/tester';
 import Board, { svgPoint, type ProbeColor } from './ui/Board';
@@ -65,9 +65,7 @@ export default function App() {
     if (!power) return result;
     for (const p of state.parts) {
       if (partType(p.type).kind !== 'led') continue;
-      // 目の感じ方に合わせて、小さい電流でも光って見えるようにする
-      const i = Math.max(0, sim.stats.current[p.id] ?? 0);
-      result[p.id] = i < 20e-6 ? 0 : Math.min(1, Math.sqrt(i / LED_MODEL.ratedAmps));
+      result[p.id] = ledBrightness(sim.stats.current[p.id] ?? 0);
     }
     return result;
   }, [power, sim.stats, state.parts]);

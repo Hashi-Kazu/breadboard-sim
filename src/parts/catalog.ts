@@ -90,3 +90,12 @@ export const PHOTO_AMPS_PER_LUX = 0.33e-6;
 export const PHOTO_MAX = { vce: 70, vec: 10, amps: 0.01 };
 export const AMP_MODEL = { minVolts: 4, maxVolts: 15, inputOhms: 50000, quietAmps: 0.004, outputOhms: 1 };
 export const SPEAKER_OHMS = 8;
+
+/**
+ * LEDの見た目の明るさ(0〜1)。目の感じ方に合わせて小さい電流ほど強調する。
+ * 1.5Vの電池を直接つないだときのような数µAでも、うっすら光って見える
+ */
+export function ledBrightness(amps: number): number {
+  if (amps < 2e-6) return 0;
+  return Math.min(1, Math.max(0.2, Math.sqrt(amps / LED_MODEL.ratedAmps)));
+}
