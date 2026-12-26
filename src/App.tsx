@@ -230,10 +230,10 @@ export default function App() {
   useEffect(() => {
     const el = scroll.current;
     if (!el) return;
-    const { width, height } = BOARDS[kind];
+    const { width, height, top } = BOARDS[kind];
     const resize = () => {
       if (window.innerWidth <= 760) return setAutoZoom(1);
-      setAutoZoom(Math.max(1.2, Math.min(1.6, (el.clientWidth - 2) / width, (window.innerHeight - 150) / height)));
+      setAutoZoom(Math.max(1.2, Math.min(1.6, (el.clientWidth - 2) / width, (window.innerHeight - 150) / (height + top))));
     };
     resize();
     const watch = new ResizeObserver(resize);
@@ -423,7 +423,6 @@ export default function App() {
         )}
         {sim.error && <p className="notice" role="alert">{sim.error}</p>}
         {!saved && <p className="notice">このブラウザでは自動保存できません。メニューの「ファイルに保存」を使ってください。</p>}
-        {power && sim.speed < 0.8 && <p className="notice">計算が追いつかず、実時間の約{Math.round(sim.speed * 100)}%の速さで動いています。</p>}
 
         <div className={kind === 'wide' ? 'work' : 'work beside'}>
           <div>
@@ -484,6 +483,8 @@ export default function App() {
               </div>
             </div>
 
+            {/* 盤面の上に出すと、押そうとした穴がずれてしまう */}
+            {power && sim.speed < 0.8 && <p className="notice slow">計算が追いつかず、実時間の約{Math.round(sim.speed * 100)}%の速さで動いています。</p>}
             <FaultPanel
               faults={sim.faults}
               parts={state.parts}

@@ -70,7 +70,7 @@ function Flow({ from, to, amps }: { from: Point; to: Point; amps: number }) {
 
 export default function Board(props: Props) {
   const { parts, kind, single, selectedPart, selectedHole, probes, flow } = props;
-  const { cols, rows, width, height } = BOARDS[kind];
+  const { cols, rows, width, height, top } = BOARDS[kind];
   const holes = visibleHoles(kind, single);
   const svgRef = useRef<SVGSVGElement>(null);
   const start = useRef<{ drag: Drag; x: number; y: number; cx: number; cy: number; moved: boolean; pressed?: string } | null>(null);
@@ -423,7 +423,10 @@ export default function Board(props: Props) {
           // 下の部品や穴が見えるように、横に大きくふくらませる(縦の線は右、横の線は上へ)
           let [ox, oy] = [(b.y - a.y) / len, (a.x - b.x) / len];
           if (Math.abs(ox) > Math.abs(oy) ? ox < 0 : oy > 0) [ox, oy] = [-ox, -oy];
-          const bow = Math.min(90, len * 0.3);
+          // 向きはいつも同じにする。頂点(bow の 3/4)が盤面の端に近いときは、ふくらみだけを浅くする
+          let bow = Math.min(66, len * 0.28);
+          const inside = () => mx + ox * bow * 0.75 < width - 10 && my + oy * bow * 0.75 > 8 - top;
+          while (bow > 1 && !inside()) bow *= 0.9;
           d = `M${a.x} ${a.y} C ${a.x + ox * bow} ${a.y + oy * bow}, ${b.x + ox * bow} ${b.y + oy * bow}, ${b.x} ${b.y}`;
         }
         return (
@@ -453,9 +456,9 @@ export default function Board(props: Props) {
       aria-label={`${BOARDS[kind].label}。部品${parts.length}個。矢印キーで穴を選び、Enterで決定`}
       onKeyDown={key}
       onBlur={() => setCursor(null)}
-      viewBox={`0 0 ${width} ${height}`}
+      viewBox={`0 ${-top} ${width} ${height + top}`}
       width={width * props.zoom}
-      height={height * props.zoom}
+      height={(height + top) * props.zoom}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}

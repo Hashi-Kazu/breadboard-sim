@@ -104,3 +104,46 @@ test('読めない保存データは、上書きする前に取っておく', as
   await expect(page.locator('.board')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('breadboard-sim:v1:unreadable'))).toBe('{"こわれた');
 });
+
+test('盤面の端に置いた線や部品が、切れて見えなくならない', async ({ page }) => {
+  await open(page, [
+    { id: 'right', type: 'jumper', legs: ['a22', 'B-19'] },
+    { id: 'edge', type: 'jumper', legs: ['b23', 'B-20'] },
+    { id: 'left', type: 'jumper', legs: ['b1', 'B-1'] },
+    { id: 'top', type: 'jumper', legs: ['T+6', 'T+18'] },
+    { id: 'pot', type: 'vr10k', legs: ['T+1', 'T+3', 'T+5'] },
+    { id: 'led', type: 'led-red', legs: ['T+20', 'T+19'] },
+  ]);
+  const board = (await page.locator('.board').boundingBox())!;
+  for (const id of ['right', 'edge', 'left', 'top', 'pot', 'led'])
+    for (const el of await page.locator(`[data-part="${id}"] :is(circle, rect, text)`).all()) {
+      const b = await el.boundingBox();
+      if (!b) continue;
+      expect([id, b.x >= board.x && b.y >= board.y && b.x + b.width <= board.x + board.width && b.y + b.height <= board.y + board.height]).toEqual([id, true]);
+    }
+  // 曲線の外枠は実際より大きく返るので、線の上の点と太さで確かめる
+  const over = await page.locator('[data-part] path.wire').evaluateAll((paths) =>
+    paths.map((e) => {
+      const path = e as SVGPathElement;
+      const view = path.ownerSVGElement!.viewBox.baseVal;
+      const length = path.getTotalLength();
+      return Array.from({ length: 41 }, (_, i) => path.getPointAtLength((length * i) / 40)).filter(
+        (p) => p.x < view.x + 4 || p.x > view.x + view.width - 4 || p.y < view.y + 4 || p.y > view.y + view.height - 4,
+      ).length;
+    }),
+  );
+  expect(over).toEqual([0, 0, 0, 0]);
+});
+
+test('縦のジャンパー線は、どの列でも同じ右向きに、同じだけふくらむ', async ({ page }) => {
+  const columns = [1, 10, 16, 22, 23];
+  await open(page, columns.map((c) => ({ id: `w${c}`, type: 'jumper', legs: [`a${c}`, `j${c}`] })));
+  const swells = [];
+  for (const c of columns)
+    swells.push(await page.locator(`[data-part="w${c}"] .wire`).evaluate((e) => {
+      const path = e as SVGPathElement;
+      return Math.round(path.getPointAtLength(path.getTotalLength() / 2).x - path.getPointAtLength(0).x);
+    }));
+  expect(swells[0]).toBeGreaterThan(20);
+  expect(new Set(swells).size).toBe(1);
+});

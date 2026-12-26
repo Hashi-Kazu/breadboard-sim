@@ -14,6 +14,8 @@ export const RAILS = ['T+', 'T-', 'B+', 'B-'] as const;
 export const TRAY = 130;
 /** 行の名前と、電池から来る線が重ならないだけの幅をあける */
 const X0 = TRAY + 50;
+/** 右端の列から出る線も、ほかと同じ右向きのふくらみで収まるだけの幅をあける */
+const RIGHT = 60;
 
 const ROW_Y: Record<string, number> = {
   'T+': 20, 'T-': 36,
@@ -72,15 +74,17 @@ export interface BoardShape {
   rows: number;
   width: number;
   height: number;
+  /** 盤面の上にあける余白。いちばん上の穴に置いた部品が切れないようにする */
+  top: number;
   holes: Hole[];
 }
 const perf = (cols: number, rows: number): BoardShape => ({
-  label: `ユニバーサル基板 ${cols}×${rows}`, cols, rows, width: colX(cols - 1) + 30, height: Math.max(HEIGHT, universalY(rows) + 24), holes: universal(cols, rows),
+  label: `ユニバーサル基板 ${cols}×${rows}`, cols, rows, width: colX(cols - 1) + RIGHT, height: Math.max(HEIGHT, universalY(rows) + 24), top: 0, holes: universal(cols, rows),
 });
 /** 選べる基板。大きさは 横×縦 の穴数。キーは保存データに使うので変えない */
 export const BOARDS = {
-  bread: { label: 'ブレッドボード', cols: COLS, rows: ROWS.length, width: colX(COLS - 1) + 30, height: HEIGHT, holes: HOLES } as BoardShape,
-  wide: { label: 'ブレッドボード 63列(以前の大きさ)', cols: WIDE_COLS, rows: ROWS.length, width: colX(WIDE_COLS - 1) + 30, height: HEIGHT, holes: WIDE_HOLES } as BoardShape,
+  bread: { label: 'ブレッドボード', cols: COLS, rows: ROWS.length, width: colX(COLS - 1) + RIGHT, height: HEIGHT, top: 28, holes: HOLES } as BoardShape,
+  wide: { label: 'ブレッドボード 63列(以前の大きさ)', cols: WIDE_COLS, rows: ROWS.length, width: colX(WIDE_COLS - 1) + RIGHT, height: HEIGHT, top: 28, holes: WIDE_HOLES } as BoardShape,
   u15x15: perf(15, 15),
   u25x15: perf(25, 15),
   u15x25: perf(15, 25),
