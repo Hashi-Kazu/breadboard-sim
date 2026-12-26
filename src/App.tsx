@@ -1,0 +1,203 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { nearestHole } from './board/holes';
+import {
+  addPart, commit, initHistory, moveLeg, movePart, occupant, redo, remaining, removePart, rotatePart, undo, type BoardState,
+} from './board/model';
+import { solveBoard } from './board/netlist';
+import { LED_MODEL, PART_TYPES, partType } from './parts/catalog';
+import { measure, type TesterMode } from './tester/tester';
+import Board, { svgPoint, type ProbeColor } from './ui/Board';
+
+const MODES: [TesterMode, string][] = [['voltage', '電圧'], ['current', '電流'], ['resistance', '抵抗'], ['continuity', '導通']];
+const BLOCKED = 'そこには挿せません。1つの穴に挿せる足は1本だけです。';
+
+export default function App() {
+  const [history, setHistory] = useState(() => initHistory());
+  const [power, setPower] = useState(false);
+  const [selectedPart, setSelectedPart] = useState<string | null>(null);
+  const [selectedHole, setSelectedHole] = useState<string | null>(null);
+  const [armed, setArmed] = useState<string | null>(null);
+  const [mode, setMode] = useState<TesterMode | null>(null);
+  const [probes, setProbes] = useState<Record<ProbeColor, string>>({ red: 'T+25', black: 'T-25' });
+  const [nextProbe, setNextProbe] = useState<ProbeColor>('red');
+  const [message, setMessage] = useState('');
+  const [zoom, setZoom] = useState(1);
+  const state = history.present;
+  const paletteDrag = useRef<{ x: number; y: number } | null>(null);
+
+  const solution = useMemo(() => solveBoard(state.parts, power), [state.parts, power]);
+  const brightness = useMemo(() => {
+    const result: Record<string, number> = {};
+    if (!solution.ok) return result;
+    for (const p of state.parts) {
+      if (partType(p.type).kind !== 'led') continue;
+      // 目の感じ方に合わせて、小さい電流でも光って見えるようにする
+      const i = Math.max(0, solution.current(p.id));
+      result[p.id] = i < 20e-6 ? 0 : Math.min(1, Math.sqrt(i / LED_MODEL.ratedAmps));
+    }
+    return result;
+  }, [solution, state.parts]);
+  const reading = mode ? measure(state.parts, power, mode, probes.red, probes.black) : null;
+
+  const apply = (next: BoardState | null, failure = BLOCKED) => {
+    if (next) setHistory((h) => commit(h, next));
+    setMessage(next ? '' : failure);
+  };
+  const place = (type: string, at: string) => {
+    apply(addPart(state, type, at), remaining(state, type) <= 0 ? 'その部品はもう残っていません。' : BLOCKED);
+    setArmed(null);
+  };
+  const remove = () => {
+    if (!selectedPart) return;
+    apply(removePart(state, selectedPart));
+    setSelectedPart(null);
+  };
+  const rotate = () => selectedPart && apply(rotatePart(state, selectedPart), '回転できる空き穴がありません。');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (key === 'z' && !e.shiftKey) setHistory(undo);
+        else if (key === 'y' || key === 'z') setHistory(redo);
+        else return;
+        e.preventDefault();
+      } else if (key === 'delete' || key === 'backspace') remove();
+      else if (key === 'r') rotate();
+      else if (key === 'escape') {
+        setArmed(null);
+        setSelectedPart(null);
+        setSelectedHole(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // パレットから盤面へドラッグして離した場合。動かさずに離した場合は「次のタップで配置」になる
+  useEffect(() => {
+    if (!armed) return;
+    const onUp = (e: PointerEvent) => {
+      const from = paletteDrag.current;
+      paletteDrag.current = null;
+      if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) < 8) return;
+      const svg = document.elementFromPoint(e.clientX, e.clientY)?.closest<SVGSVGElement>('svg.board');
+      if (!svg) return setArmed(null);
+      const p = svgPoint(svg, e.clientX, e.clientY);
+      const h = nearestHole(p.x, p.y);
+      if (h) place(armed, h.id);
+      else setArmed(null);
+    };
+    window.addEventListener('pointerup', onUp);
+    return () => window.removeEventListener('pointerup', onUp);
+  });
+
+  const tapHole = (id: string) => {
+    if (armed) return place(armed, id);
+    if (mode) {
+      setProbes((p) => ({ ...p, [nextProbe]: id }));
+      setNextProbe(nextProbe === 'red' ? 'black' : 'red');
+      return;
+    }
+    setSelectedHole(id);
+    setSelectedPart(occupant(state.parts, id)?.id ?? null);
+  };
+
+  const selected = state.parts.find((p) => p.id === selectedPart);
+
+  return (
+    <div className="app">
+      <header>
+        <h1>ブレッドボード学習シミュレーター</h1>
+        <button className={power ? 'power on' : 'power'} aria-pressed={power} onClick={() => setPower(!power)}>
+          電源 {power ? 'ON' : 'OFF'}
+        </button>
+        <button onClick={() => setHistory(undo)} disabled={!history.past.length}>元に戻す</button>
+        <button onClick={() => setHistory(redo)} disabled={!history.future.length}>やり直し</button>
+        <button onClick={rotate} disabled={!selected}>回転</button>
+        <button onClick={remove} disabled={!selected}>削除</button>
+        <button onClick={() => setZoom((z) => Math.max(0.6, z - 0.2))} aria-label="縮小">−</button>
+        <button onClick={() => setZoom((z) => Math.min(2.4, z + 0.2))} aria-label="拡大">＋</button>
+        <label>
+          <input type="checkbox" checked={state.unlimited} onChange={(e) => apply({ ...state, unlimited: e.target.checked })} />
+          数量制限なし
+        </label>
+      </header>
+
+      <nav className="palette" aria-label="部品">
+        {PART_TYPES.map((t) => {
+          const left = remaining(state, t.key);
+          return (
+            <button
+              key={t.key}
+              data-testid={`palette-${t.key}`}
+              className={armed === t.key ? 'armed' : ''}
+              disabled={left <= 0}
+              onPointerDown={(e) => {
+                paletteDrag.current = { x: e.clientX, y: e.clientY };
+                setArmed(t.key);
+              }}
+              onClick={(e) => e.detail === 0 && setArmed(t.key)}
+            >
+              <span>{t.label}</span>
+              <small>{left === Infinity ? '∞' : `残り${left}`}</small>
+            </button>
+          );
+        })}
+      </nav>
+
+      <main>
+        {!solution.ok && <p className="error" role="alert">{solution.error}</p>}
+        <p className="status" role="status">
+          {message ||
+            (armed
+              ? `${partType(armed).label}: 置きたい穴をタップ(クリック)してください。Escで取り消し`
+              : selected
+                ? `${partType(selected.type).label}: 足の穴 ${selected.legs.join(' と ')}`
+                : selectedHole
+                  ? `${selectedHole}: 色の付いた穴は内部でつながっています`
+                  : '部品を選んで盤面に置いてください。足の丸をドラッグすると、片方の足だけ移動できます。')}
+        </p>
+        <div className="scroll">
+          <Board
+            parts={state.parts}
+            zoom={zoom}
+            selectedPart={selectedPart}
+            selectedHole={selectedHole}
+            probes={mode ? probes : null}
+            brightness={brightness}
+            onTapHole={tapHole}
+            onTapPart={(id) => {
+              setSelectedPart(id);
+              setSelectedHole(null);
+            }}
+            onTapEmpty={() => {
+              setSelectedPart(null);
+              setSelectedHole(null);
+            }}
+            onMoveLeg={(id, leg, to) => apply(moveLeg(state, id, leg, to))}
+            onMovePart={(id, dx, dy) => apply(movePart(state, id, dx, dy))}
+            onMoveProbe={(probe, to) => setProbes((p) => ({ ...p, [probe]: to }))}
+          />
+        </div>
+
+        <section className="tester" aria-label="テスター">
+          <h2>テスター</h2>
+          <button className={mode === null ? 'armed' : ''} onClick={() => setMode(null)}>使わない</button>
+          {MODES.map(([key, label]) => (
+            <button key={key} className={mode === key ? 'armed' : ''} onClick={() => setMode(key)}>{label}</button>
+          ))}
+          {reading && (
+            <>
+              <output data-testid="reading" className={reading.ok ? '' : 'error'}>{reading.text}</output>
+              <p>
+                赤: {probes.red} / 黒: {probes.black}。穴をタップすると{nextProbe === 'red' ? '赤' : '黒'}の棒を当てます。
+                {mode === 'current' && ' 電流は、回路を切ったところに割り込ませて測ります。電池の両端に直接当てるとショートします。'}
+              </p>
+            </>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

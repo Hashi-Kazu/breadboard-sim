@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { connectedHoles, HOLES } from '../src/board/holes';
+import { addPart, commit, emptyBoard, initHistory, moveLeg, movePart, redo, remaining, rotatePart, undo, type BoardState, type Part } from '../src/board/model';
+import { solveBoard } from '../src/board/netlist';
+import { colorBands } from '../src/parts/colorCode';
+import { solveDC } from '../src/sim/solver';
+import { measure } from '../src/tester/tester';
+
+const p = (id: string, type: string, a: string, b: string): Part => ({ id, type, legs: [a, b] });
+
+/** 3V電池 → 51Ω → 赤色LED → 電池 */
+const ledCircuit: Part[] = [p('bat', 'bat2', 'T+1', 'T-1'), p('w1', 'jumper', 'T+3', 'a5'), p('r', 'r51', 'b5', 'b10'), p('d', 'led-red', 'c10', 'c11'), p('w2', 'jumper', 'a11', 'T-5')];
+
+function solved(parts: Part[]) {
+  const s = solveBoard(parts, true);
+  if (!s.ok) throw new Error(s.error);
+  return s;
+}
+
+describe('直流解析', () => {
+  it('オームの法則: 5V を 1kΩ にかけると 5mA (許容誤差 0.1%)', () => {
+    const s = solveDC({ ground: '0', elements: [{ type: 'vsource', id: 'v', plus: '1', minus: '0', volts: 5 }, { type: 'resistor', id: 'r', a: '1', b: '0', ohms: 1000 }] });
+    if (!s.ok) throw new Error(s.error);
+    expect(s.current('r')).toBeCloseTo(0.005, 6);
+    expect(s.current('v')).toBeCloseTo(0.005, 6);
+  });
+
+  it('分圧: 4.5V を 10kΩ と 10kΩ で分けると 2.25V (許容誤差 ±5mV)', () => {
+    const s = solved([p('bat', 'bat3', 'T+1', 'T-1'), p('r1', 'r10000', 'T+3', 'a5'), p('r2', 'r10000', 'b5', 'T-3')]);
+    expect(s.voltage('U5') - s.voltage('T-')).toBeCloseTo(2.25, 2);
+  });
+
+  it('3V・51Ω・赤色LEDの直列で約20mA (理論値 約19.5mA、許容 18〜21mA)', () => {
+    const i = solved(ledCircuit).current('d');
+    expect(i).toBeGreaterThan(0.018);
+    expect(i).toBeLessThan(0.021);
+  });
+
+  it('LEDを逆向きにすると電流が流れない (1µA未満)', () => {
+    const parts = ledCircuit.map((x) => (x.id === 'd' ? p('d', 'led-red', 'c11', 'c10') : x));
+    expect(Math.abs(solved(parts).current('d'))).toBeLessThan(1e-6);
+  });
+
+  it('抵抗が大きいほどLEDの電流は小さい', () => {
+    const withR = (type: string) => solved(ledCircuit.map((x) => (x.id === 'r' ? { ...x, type } : x))).current('d');
+    expect(withR('r51')).toBeGreaterThan(withR('r75'));
+    expect(withR('r75')).toBeGreaterThan(withR('r1000'));
+  });
+
+  it('抵抗なしでLEDをつないでも計算は収束し、大電流になる', () => {
+    const s = solved([p('bat', 'bat3', 'T+1', 'T-1'), p('d', 'led-red', 'T+3', 'T-3')]);
+    expect(s.current('d')).toBeGreaterThan(0.2);
+  });
+
+  it('電池を直列にすると電圧が足される (4.5V + 3V = 7.5V)', () => {
+    const s = solved([p('a', 'bat3', 'a5', 'T-1'), p('b', 'bat2', 'a10', 'b5')]);
+    expect(s.voltage('U10') - s.voltage('T-')).toBeCloseTo(7.5, 2);
+  });
+
+  it('収束しないときはエラーを返す', () => {
+    const s = solveDC({ elements: [{ type: 'vsource', id: 'v', plus: '1', minus: '0', volts: 3 }, { type: 'diode', id: 'd', a: '1', k: '0', is: 1e-18, n: 2 }] }, 1);
+    expect(s).toMatchObject({ ok: false });
+  });
+});
+
+describe('ブレッドボード', () => {
+  it('穴は830個で、a〜eの列は5穴がつながり、f〜jとは分かれている', () => {
+    expect(HOLES).toHaveLength(830);
+    expect(connectedHoles('c7')).toEqual(['a7', 'b7', 'c7', 'd7', 'e7']);
+    expect(connectedHoles('T+1')).toHaveLength(50);
+    expect(connectedHoles('T+1')).not.toContain('B+1');
+  });
+
+  it('1つの穴には足が1本しか挿せない', () => {
+    const s = addPart(emptyBoard(), 'r51', 'a1')!;
+    expect(addPart(s, 'r75', 'a1')).toBeNull();
+    expect(moveLeg(addPart(s, 'r75', 'b1')!, s.parts[0].id, 0, 'b1')).toBeNull();
+  });
+
+  it('数量は部品リストどおり。制限なしに切り替えられる', () => {
+    let s: BoardState = addPart(emptyBoard(), 'r10', 'a1')!;
+    expect(remaining(s, 'r10')).toBe(0);
+    expect(addPart(s, 'r10', 'a20')).toBeNull();
+    s = { ...s, unlimited: true };
+    expect(addPart(s, 'r10', 'a20')).not.toBeNull();
+  });
+
+  it('移動と回転ができ、元に戻す/やり直しができる', () => {
+    const s = addPart(emptyBoard(), 'r51', 'c10')!;
+    const id = s.parts[0].id;
+    expect(movePart(s, id, 32, 0)!.parts[0].legs).toEqual(['c12', 'c16']);
+    expect(rotatePart(s, id)!.parts[0].legs[1]).not.toBe('c14');
+    const h = commit(initHistory(), s);
+    expect(undo(h).present.parts).toHaveLength(0);
+    expect(redo(undo(h)).present).toEqual(s);
+  });
+});
+
+describe('テスター', () => {
+  it('電圧: 電池の両端は約3V', () => {
+    const r = measure(ledCircuit.slice(0, 1), true, 'voltage', 'T+10', 'T-10');
+    expect(r.ok && r.value).toBeCloseTo(3, 2);
+  });
+
+  it('電流: 途中に割り込ませると回路の電流が測れる', () => {
+    const open = ledCircuit.filter((x) => x.id !== 'w2');
+    const r = measure(open, true, 'current', 'd11', 'T-20');
+    expect(r.ok && r.value).toBeCloseTo(0.0194, 3);
+  });
+
+  it('抵抗と導通は電源OFFのときだけ測れる', () => {
+    expect(measure(ledCircuit, true, 'resistance', 'a5', 'a10').ok).toBe(false);
+    const r = measure(ledCircuit, false, 'resistance', 'a5', 'a10');
+    expect(r.ok && r.value).toBeCloseTo(51, 0);
+    expect(measure(ledCircuit, false, 'continuity', 'T+20', 'e5').text).toBe('導通あり');
+    expect(measure(ledCircuit, false, 'continuity', 'a5', 'a40').text).toBe('導通なし');
+  });
+});
+
+it('カラーコード', () => {
+  const names = (ohms: number) => colorBands(ohms).map((c) => c.name).join('');
+  expect(names(10)).toBe('茶黒黒金');
+  expect(names(51)).toBe('緑茶黒金');
+  expect(names(75)).toBe('紫緑黒金');
+  expect(names(1000)).toBe('茶黒赤金');
+  expect(names(200000)).toBe('赤黒黄金');
+});
