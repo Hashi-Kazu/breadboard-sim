@@ -1,0 +1,63 @@
+{
+  "id": "capacitor",
+  "title": "コンデンサの充放電",
+  "goal": "スイッチを離したあとも、LEDがしばらく光ってから消えるようにします。",
+  "schematic": [
+    "4.5V ─[スイッチ]─┬─[1kΩ]──▶|── (−)",
+    "                 └─┤├ 220µF ── (−)"
+  ],
+  "parts": {
+    "bat3": 1,
+    "tact": 1,
+    "c220u": 1,
+    "r1000": 1,
+    "led-red": 1
+  },
+  "hints": [
+    "コンデンサは電気をためます。LEDと並列につなぎます。",
+    "電解コンデンサは「−」の足を電池の−側へ向けます。"
+  ],
+  "steps": [
+    {
+      "label": "離してもしばらく光る",
+      "phases": [
+        {
+          "set": {
+            "pressed": true
+          },
+          "seconds": 0.8,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "set": {
+            "pressed": false
+          },
+          "seconds": 0.08,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "set": {
+            "pressed": false
+          },
+          "seconds": 3,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

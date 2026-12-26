@@ -1,44 +1,66 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { colX, connectedHoles, HEIGHT, hole, HOLES, nearestHole, PITCH, ROWS, TRAY, WIDTH } from '../board/holes';
 import type { Part } from '../board/model';
+import { DEFAULT_POSITION } from '../board/netlist';
 import { colorBands } from '../parts/colorCode';
-import { partType } from '../parts/catalog';
+import { isOffBoard, partType } from '../parts/catalog';
 
-export type ProbeColor = 'red' | 'black';
+export type ProbeColor = 'red' | 'black' | 'ch1' | 'ch2';
+export const PROBE_COLORS: Record<ProbeColor, string> = { red: '#d62828', black: '#111111', ch1: '#e0a800', ch2: '#0aa5b5' };
 
 interface Props {
   parts: Part[];
   zoom: number;
   selectedPart: string | null;
   selectedHole: string | null;
-  probes: Record<ProbeColor, string> | null;
+  probes: Partial<Record<ProbeColor, string>>;
   brightness: Record<string, number>;
+  /** 電流アニメーションを出すときの部品ごとの電流 */
+  flow: Record<string, number> | null;
   onTapHole: (holeId: string) => void;
   onTapPart: (partId: string) => void;
   onTapEmpty: () => void;
-  onMoveLeg: (partId: string, leg: 0 | 1, to: string) => void;
+  onPress: (partId: string, on: boolean) => void;
+  onMoveLeg: (partId: string, leg: number, to: string) => void;
   onMovePart: (partId: string, dx: number, dy: number) => void;
   onMoveProbe: (probe: ProbeColor, to: string) => void;
 }
 
 type Drag =
-  | { kind: 'leg'; id: string; leg: 0 | 1 }
+  | { kind: 'leg'; id: string; leg: number }
   | { kind: 'part'; id: string }
   | { kind: 'probe'; probe: ProbeColor }
   | { kind: 'pan'; scroll: number };
 
+type Point = { x: number; y: number };
+
 const WIRE_COLORS = ['#e76f51', '#2a9d8f', '#457b9d', '#8a5cf6', '#f4a261', '#3a5a40'];
-const BATTERY_Y: Record<string, number> = { bat1: 20, bat2: 122, bat3: 224 };
 
 export function svgPoint(svg: SVGSVGElement, clientX: number, clientY: number) {
   const p = new DOMPoint(clientX, clientY).matrixTransform(svg.getScreenCTM()!.inverse());
   return { x: p.x, y: p.y };
 }
 
+/** 盤面の外に置く部品の場所 */
+const traySlot = (index: number): Point => ({ x: 6 + Math.floor(index / 6) * 14, y: 6 + (index % 6) * 52 });
+
+function Flow({ from, to, amps }: { from: Point; to: Point; amps: number }) {
+  if (Math.abs(amps) < 2e-5) return null;
+  const seconds = Math.min(4, Math.max(0.15, 0.012 / Math.abs(amps)));
+  return (
+    <line
+      x1={from.x} y1={from.y} x2={to.x} y2={to.y}
+      className="flow"
+      style={{ animationDuration: `${seconds}s`, animationDirection: amps > 0 ? 'normal' : 'reverse' }}
+      strokeWidth={Math.min(4, 1.5 + Math.abs(amps) * 100)}
+    />
+  );
+}
+
 export default function Board(props: Props) {
-  const { parts, selectedPart, selectedHole, probes } = props;
+  const { parts, selectedPart, selectedHole, probes, flow } = props;
   const svgRef = useRef<SVGSVGElement>(null);
-  const start = useRef<{ drag: Drag; x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  const start = useRef<{ drag: Drag; x: number; y: number; cx: number; cy: number; moved: boolean; pressed?: string } | null>(null);
   const [ghost, setGhost] = useState<{ drag: Drag; x: number; y: number; dx: number; dy: number } | null>(null);
 
   const down = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -50,13 +72,24 @@ export default function Board(props: Props) {
     const drag: Drag = probe
       ? { kind: 'probe', probe }
       : leg
-        ? { kind: 'leg', id: leg.split(':')[0], leg: Number(leg.split(':')[1]) as 0 | 1 }
+        ? { kind: 'leg', id: leg.split(':')[0], leg: Number(leg.split(':')[1]) }
         : part
           ? { kind: 'part', id: part }
           : { kind: 'pan', scroll: svgRef.current!.parentElement!.scrollLeft };
+    // タクトスイッチは、本体を押している間だけONになる
+    const pressed = drag.kind === 'part' && parts.find((p) => p.id === drag.id)?.type === 'tact' ? drag.id : undefined;
+    if (pressed) props.onPress(pressed, true);
     const p = svgPoint(svgRef.current!, e.clientX, e.clientY);
-    start.current = { drag, x: p.x, y: p.y, cx: e.clientX, cy: e.clientY, moved: false };
+    start.current = { drag, x: p.x, y: p.y, cx: e.clientX, cy: e.clientY, moved: false, pressed };
     svgRef.current!.setPointerCapture(e.pointerId);
+  };
+
+  const release = () => {
+    const s = start.current;
+    if (s?.pressed) {
+      props.onPress(s.pressed, false);
+      s.pressed = undefined;
+    }
   };
 
   const move = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -64,6 +97,7 @@ export default function Board(props: Props) {
     if (!s) return;
     if (!s.moved && Math.hypot(e.clientX - s.cx, e.clientY - s.cy) < 6) return;
     s.moved = true;
+    release();
     if (s.drag.kind === 'pan') {
       svgRef.current!.parentElement!.scrollLeft = s.drag.scroll - (e.clientX - s.cx);
       return;
@@ -73,6 +107,7 @@ export default function Board(props: Props) {
   };
 
   const up = (e: ReactPointerEvent<SVGSVGElement>) => {
+    release();
     const s = start.current;
     start.current = null;
     setGhost(null);
@@ -82,9 +117,9 @@ export default function Board(props: Props) {
     if (!s.moved) {
       if (s.drag.kind === 'part') props.onTapPart(s.drag.id);
       else if (s.drag.kind === 'leg') {
-        const part = parts.find((q) => q.id === (s.drag as { id: string }).id)!;
-        props.onTapPart(part.id);
-        props.onTapHole(part.legs[s.drag.leg]);
+        const { id, leg } = s.drag;
+        props.onTapPart(id);
+        props.onTapHole(parts.find((q) => q.id === id)!.legs[leg]);
       } else if (near) props.onTapHole(near.id);
       else props.onTapEmpty();
       return;
@@ -95,12 +130,214 @@ export default function Board(props: Props) {
   };
 
   const highlighted = new Set(selectedHole ? connectedHoles(selectedHole) : []);
-  const legPoint = (part: Part, i: 0 | 1) => {
+  const legPoint = (part: Part, i: number): Point => {
     const h = hole(part.legs[i]);
     const d = ghost?.drag;
     if (d?.kind === 'leg' && d.id === part.id && d.leg === i) return { x: ghost!.x, y: ghost!.y };
-    if (d?.kind === 'part' && d.id === part.id) return { x: h.x + ghost!.dx, y: h.y + ghost!.dy };
+    const board = !isOffBoard(partType(part.type).kind);
+    if (d?.kind === 'part' && d.id === part.id && board) return { x: h.x + ghost!.dx, y: h.y + ghost!.dy };
     return { x: h.x, y: h.y };
+  };
+
+  const offBoard = parts.filter((p) => isOffBoard(partType(p.type).kind));
+
+  const draw = (part: Part, index: number) => {
+    const t = partType(part.type);
+    const points = part.legs.map((_, i) => legPoint(part, i));
+    const a = points[0];
+    const b = points[points.length - 1];
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+    // 足が隠れないように本体を横にずらすための向き
+    const nx = (b.y - a.y) / len;
+    const ny = -(b.x - a.x) / len;
+    const c = { x: mx + nx * 20, y: my + ny * 20 };
+    const amps = flow?.[part.id] ?? 0;
+    const stems = points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={c.x} y2={c.y} className="metal" />);
+    const broken = part.damaged && (
+      <text x={c.x} y={c.y + 7} textAnchor="middle" className="broken">✕</text>
+    );
+
+    if (isOffBoard(t.kind)) {
+      const slot = traySlot(offBoard.indexOf(part));
+      const moving = ghost?.drag.kind === 'part' && ghost.drag.id === part.id;
+      const x = slot.x + (moving ? ghost!.dx : 0);
+      const y = slot.y + (moving ? ghost!.dy : 0);
+      const name = t.kind === 'battery' ? `単3×${t.value} ${t.value * 1.5}V` : t.kind === 'speaker' ? 'スピーカー8Ω' : t.kind === 'jack' ? 'ミニジャック' : 'コイル';
+      const lead = (p: Point, dy: number) => `M${x + 108} ${y + dy} C ${x + 140} ${y + dy}, ${p.x - 30} ${p.y}, ${p.x} ${p.y}`;
+      return (
+        <>
+          <path d={lead(a, 14)} className="lead" stroke="#d62828" />
+          <path d={lead(b, 34)} className="lead" stroke="#222" />
+          {Math.abs(amps) >= 2e-5 && (
+            <>
+              <path d={lead(a, 14)} className="flow" style={{ animationDuration: `${Math.min(4, Math.max(0.15, 0.012 / Math.abs(amps)))}s`, animationDirection: amps > 0 ? 'normal' : 'reverse' }} strokeWidth={2} />
+            </>
+          )}
+          <rect x={x} y={y} width={108} height={46} rx={6} className="battery" />
+          <text x={x + 50} y={y + 27} textAnchor="middle" className="battery-text">{name}</text>
+          <text x={x + 101} y={y + 17} textAnchor="middle" className="battery-text">{t.pins[0] === '＋' ? '＋' : '1'}</text>
+          <text x={x + 101} y={y + 39} textAnchor="middle" className="battery-text">{t.pins[0] === '＋' ? '−' : '2'}</text>
+          <title>{`${t.label}(上の線が「${t.pins[0]}」、下の線が「${t.pins[1]}」)`}</title>
+        </>
+      );
+    }
+
+    switch (t.kind) {
+      case 'resistor': {
+        const w = Math.min(40, Math.max(22, len - 14));
+        return (
+          <>
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="metal" />
+            <g transform={`translate(${mx} ${my}) rotate(${angle})`}>
+              <rect x={-w / 2} y={-6} width={w} height={12} rx={4} fill={part.damaged ? '#3b302a' : '#d9b382'} />
+              {!part.damaged &&
+                colorBands(t.value).map((band, i) => (
+                  <rect key={i} x={-w / 2 + 4 + (i === 3 ? w - 11 : i * 5.5)} y={-6} width={3} height={12} fill={band.css} />
+                ))}
+            </g>
+            <Flow from={a} to={b} amps={amps} />
+            <title>{t.label}</title>
+          </>
+        );
+      }
+      case 'led': {
+        const level = part.damaged ? 0 : (props.brightness[part.id] ?? 0);
+        return (
+          <g data-testid="led" data-brightness={level.toFixed(2)}>
+            {stems}
+            <circle cx={c.x} cy={c.y} r={24} fill="#ff2a2a" opacity={level * 0.45} pointerEvents="none" />
+            <circle cx={c.x} cy={c.y} r={10} fill={part.damaged ? '#222' : level > 0.02 ? `hsl(0 100% ${32 + level * 40}%)` : '#8d1f1f'} stroke="#4a0d0d" />
+            <text x={a.x + (a.x - b.x) * 0.55} y={a.y + (a.y - b.y) * 0.55 + 4} textAnchor="middle" className="polarity">＋</text>
+            {broken}
+            <title>赤色LED(＋側がアノード=長い足)</title>
+          </g>
+        );
+      }
+      case 'ecap':
+        return (
+          <>
+            {stems}
+            <circle cx={c.x} cy={c.y} r={13} fill={part.damaged ? '#4a3b2a' : '#1f4e8c'} stroke="#0b2545" />
+            <text x={c.x} y={c.y + 3} textAnchor="middle" className="tiny">{Math.round(t.value * 1e6)}µ</text>
+            <text x={a.x + (a.x - b.x) * 0.55} y={a.y + (a.y - b.y) * 0.55 + 4} textAnchor="middle" className="polarity">＋</text>
+            {broken}
+            <title>{t.label}</title>
+          </>
+        );
+      case 'ccap':
+        return (
+          <>
+            {stems}
+            <ellipse cx={c.x} cy={c.y} rx={10} ry={8} fill="#c98b2e" />
+            <text x={c.x} y={c.y + 3} textAnchor="middle" className="tiny">473</text>
+            <title>{t.label}</title>
+          </>
+        );
+      case 'photo':
+        return (
+          <>
+            {stems}
+            <circle cx={c.x} cy={c.y} r={10} fill="#cfe8ef" stroke="#4a6d7c" />
+            <text x={c.x} y={c.y + 3} textAnchor="middle" className="tiny dark">PT</text>
+            <text x={a.x + (a.x - b.x) * 0.55} y={a.y + (a.y - b.y) * 0.55 + 4} textAnchor="middle" className="polarity">C</text>
+            {broken}
+            <title>{t.label}</title>
+          </>
+        );
+      case 'npn':
+      case 'pnp': {
+        const e = points[1];
+        const center = { x: e.x + nx * 20, y: e.y + ny * 20 };
+        return (
+          <>
+            {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={center.x} y2={center.y} className="metal" />)}
+            <rect x={center.x - 19} y={center.y - 10} width={38} height={20} rx={6} fill="#22252a" stroke="#000" />
+            <text x={center.x} y={center.y + 4} textAnchor="middle" className="tiny">{t.kind === 'npn' ? 'C1815' : 'A1015'}</text>
+            {['E', 'C', 'B'].map((pin, i) => (
+              <text key={pin} x={points[i].x - nx * 13} y={points[i].y - ny * 13 + 3} textAnchor="middle" className="polarity">{pin}</text>
+            ))}
+            {part.damaged && <text x={center.x} y={center.y + 7} textAnchor="middle" className="broken">✕</text>}
+            <title>{t.label}</title>
+          </>
+        );
+      }
+      case 'ic386': {
+        const xs = points.map((p) => p.x);
+        const ys = points.map((p) => p.y);
+        const left = Math.min(...xs);
+        const right = Math.max(...xs);
+        const top = Math.min(...ys);
+        const bottom = Math.max(...ys);
+        const one = points[0];
+        return (
+          <>
+            {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={p.x} y2={(top + bottom) / 2} className="metal" />)}
+            <rect x={left - 8} y={top + 7} width={right - left + 16} height={bottom - top - 14} rx={3} fill={part.damaged ? '#4a2a2a' : '#22252a'} />
+            <text x={(left + right) / 2} y={(top + bottom) / 2 + 4} textAnchor="middle" className="tiny">LM386</text>
+            <circle cx={one.x} cy={one.y + (one.y > (top + bottom) / 2 ? -11 : 11)} r={2.5} fill="#fff" />
+            {part.damaged && <text x={(left + right) / 2} y={(top + bottom) / 2 + 7} textAnchor="middle" className="broken">✕</text>}
+            <title>LM386(丸印のそばが1番ピン)</title>
+          </>
+        );
+      }
+      case 'tact':
+        return (
+          <>
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="metal" />
+            <rect x={c.x - 14} y={c.y - 14} width={28} height={28} rx={4} fill="#9aa3ad" stroke="#4d545c" />
+            <circle cx={c.x} cy={c.y} r={part.settings?.on ? 7 : 9} fill={part.settings?.on ? '#ffb703' : '#2b2f36'} />
+            {stems}
+            <Flow from={a} to={b} amps={amps} />
+            <title>タクトスイッチ(押している間だけON)</title>
+          </>
+        );
+      case 'slide': {
+        const center = points[1];
+        const on = part.settings?.on;
+        return (
+          <>
+            {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={p.x + nx * 18} y2={p.y + ny * 18} className="metal" />)}
+            <g transform={`translate(${center.x + nx * 20} ${center.y + ny * 20}) rotate(${angle})`}>
+              <rect x={-22} y={-9} width={44} height={18} rx={3} fill="#9aa3ad" stroke="#4d545c" />
+              <rect x={on ? 2 : -16} y={-6} width={14} height={12} fill="#22252a" />
+            </g>
+            <title>{`スライドスイッチ(中央と${on ? '右' : '左'}がつながっています)`}</title>
+          </>
+        );
+      }
+      case 'pot': {
+        const center = { x: points[1].x + nx * 26, y: points[1].y + ny * 26 };
+        const turn = -135 + 270 * (part.settings?.position ?? DEFAULT_POSITION);
+        return (
+          <>
+            {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={center.x} y2={center.y} className="metal" />)}
+            <circle cx={center.x} cy={center.y} r={19} fill="#3f6fb5" stroke="#1d3557" />
+            <line x1={center.x} y1={center.y} x2={center.x + 16 * Math.sin((turn * Math.PI) / 180)} y2={center.y - 16 * Math.cos((turn * Math.PI) / 180)} stroke="#fff" strokeWidth={3} />
+            <text x={center.x} y={center.y + 12} textAnchor="middle" className="tiny">{t.value / 1000}k</text>
+            <title>{t.label}</title>
+          </>
+        );
+      }
+      default: {
+        const color = t.kind === 'tinwire' ? '#9aa0a6' : WIRE_COLORS[index % WIRE_COLORS.length];
+        const lift = t.kind === 'tinwire' ? 0 : Math.min(26, len / 5);
+        const d = `M${a.x} ${a.y} Q ${mx} ${my - lift} ${b.x} ${b.y}`;
+        return (
+          <>
+            <path d={d} className="wire" stroke={color} />
+            {t.kind === 'clip' &&
+              [a, b].map((p, i) => <rect key={i} x={p.x - 5} y={p.y - 11} width={10} height={10} rx={2} fill={color} />)}
+            {Math.abs(amps) >= 2e-5 && (
+              <path d={d} className="flow" style={{ animationDuration: `${Math.min(4, Math.max(0.15, 0.012 / Math.abs(amps)))}s`, animationDirection: amps > 0 ? 'normal' : 'reverse' }} strokeWidth={Math.min(4, 1.5 + Math.abs(amps) * 100)} />
+            )}
+            <title>{t.label}</title>
+          </>
+        );
+      }
+    }
   };
 
   return (
@@ -115,9 +352,11 @@ export default function Board(props: Props) {
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={() => {
+        release();
         start.current = null;
         setGhost(null);
       }}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <rect x={TRAY} y={4} width={WIDTH - TRAY - 4} height={HEIGHT - 8} rx={8} fill="#f1efe6" />
       <rect x={TRAY} y={152} width={WIDTH - TRAY - 4} height={16} fill="#d8d5c8" />
@@ -130,124 +369,48 @@ export default function Board(props: Props) {
       {ROWS.map((r) => (
         <text key={r} x={TRAY + 8} y={hole(`${r}1`).y + 4} className="label">{r}</text>
       ))}
-      {Array.from({ length: 63 }, (_, c) => c + 1)
+      {Array.from({ length: 63 }, (_, i) => i + 1)
         .filter((n) => n === 1 || n % 5 === 0)
         .map((n) => (
           <text key={n} x={colX(n - 1)} y={60} textAnchor="middle" className="label">{n}</text>
         ))}
       {HOLES.map((h) => (
-        <rect
-          key={h.id}
-          data-hole={h.id}
-          x={h.x - 3}
-          y={h.y - 3}
-          width={6}
-          height={6}
-          rx={1.5}
-          className={highlighted.has(h.id) ? 'hole lit' : 'hole'}
-        />
+        <rect key={h.id} data-hole={h.id} x={h.x - 3} y={h.y - 3} width={6} height={6} rx={1.5} className={highlighted.has(h.id) ? 'hole lit' : 'hole'} />
       ))}
 
-      {parts.map((part, index) => {
-        const t = partType(part.type);
-        const a = legPoint(part, 0);
-        const b = legPoint(part, 1);
-        const mx = (a.x + b.x) / 2;
-        const my = (a.y + b.y) / 2;
-        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
-        const selected = part.id === selectedPart;
-        let body;
-        if (t.kind === 'battery') {
-          const moving = ghost?.drag.kind === 'part' && ghost.drag.id === part.id;
-          const y = BATTERY_Y[t.key] + (moving ? ghost!.dy : 0);
-          const x = 8 + (moving ? ghost!.dx : 0);
-          body = (
-            <>
-              <path d={`M${x + 100} ${y + 22} C ${x + 140} ${y + 22}, ${a.x - 30} ${a.y}, ${a.x} ${a.y}`} className="lead" stroke="#d62828" />
-              <path d={`M${x + 100} ${y + 58} C ${x + 140} ${y + 58}, ${b.x - 30} ${b.y}, ${b.x} ${b.y}`} className="lead" stroke="#222" />
-              <rect x={x} y={y} width={100} height={76} rx={6} className="battery" />
-              <text x={x + 50} y={y + 34} textAnchor="middle" className="battery-text">単3×{t.value}</text>
-              <text x={x + 50} y={y + 54} textAnchor="middle" className="battery-text">{t.value * 1.5}V</text>
-              <text x={x + 91} y={y + 26} textAnchor="middle" className="battery-text">＋</text>
-              <text x={x + 91} y={y + 63} textAnchor="middle" className="battery-text">−</text>
-            </>
-          );
-        } else if (t.kind === 'resistor') {
-          const w = Math.min(40, Math.max(22, len - 14));
-          body = (
-            <>
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="metal" />
-              <g transform={`translate(${mx} ${my}) rotate(${angle})`}>
-                <rect x={-w / 2} y={-6} width={w} height={12} rx={4} fill="#d9b382" />
-                {colorBands(t.value).map((c, i) => (
-                  <rect key={i} x={-w / 2 + 4 + (i === 3 ? w - 11 : i * 5.5)} y={-6} width={3} height={12} fill={c.css} />
-                ))}
-              </g>
-              <title>{t.label}</title>
-            </>
-          );
-        } else if (t.kind === 'led') {
-          const level = props.brightness[part.id] ?? 0;
-          // 足が隠れないように本体を横にずらす
-          const nx = (b.y - a.y) / len;
-          const ny = -(b.x - a.x) / len;
-          const cx = mx + nx * 18;
-          const cy = my + ny * 18;
-          body = (
-            <g data-testid="led" data-brightness={level.toFixed(2)}>
-              <line x1={a.x} y1={a.y} x2={cx} y2={cy} className="metal" />
-              <line x1={b.x} y1={b.y} x2={cx} y2={cy} className="metal" />
-              <circle cx={cx} cy={cy} r={24} fill="#ff2a2a" opacity={level * 0.45} pointerEvents="none" />
-              <circle cx={cx} cy={cy} r={10} fill={level > 0.02 ? `hsl(0 100% ${32 + level * 40}%)` : '#8d1f1f'} stroke="#4a0d0d" />
-              <text x={a.x + (a.x - b.x) * 0.55} y={a.y + (a.y - b.y) * 0.55 + 4} textAnchor="middle" className="polarity">＋</text>
-              <title>赤色LED(＋側がアノード=長い足)</title>
-            </g>
-          );
-        } else {
-          const color = t.kind === 'tinwire' ? '#9aa0a6' : WIRE_COLORS[index % WIRE_COLORS.length];
-          const lift = t.kind === 'tinwire' ? 0 : Math.min(26, len / 5);
-          body = (
-            <>
-              <path d={`M${a.x} ${a.y} Q ${mx} ${my - lift} ${b.x} ${b.y}`} className="wire" stroke={color} />
-              {t.kind === 'clip' &&
-                [a, b].map((p, i) => <rect key={i} x={p.x - 5} y={p.y - 11} width={10} height={10} rx={2} fill={color} />)}
-              <title>{t.label}</title>
-            </>
-          );
-        }
-        return (
-          <g key={part.id} data-part={part.id} data-type={part.type} className={selected ? 'part selected' : 'part'}>
-            {body}
-          </g>
-        );
-      })}
+      {parts.map((part, index) => (
+        <g key={part.id} data-part={part.id} data-type={part.type} className={`part${part.id === selectedPart ? ' selected' : ''}`}>
+          {draw(part, index)}
+        </g>
+      ))}
 
-      {/* 足は本体に隠れてつかめなくならないよう、最後にまとめて描く */}
+      {/* 足は本体に隠れてつかめなくならないよう、最後にまとめて描く。ICの足は本体ごと動かす */}
       {parts.map((part) => (
         <g key={part.id} data-legs-of={part.type}>
-          {([0, 1] as const).map((i) => {
+          {part.legs.map((_, i) => {
             const p = legPoint(part, i);
-            return <circle key={i} data-leg={`${part.id}:${i}`} cx={p.x} cy={p.y} r={6.5} className="leg" />;
+            const ic = part.type === 'lm386';
+            return <circle key={i} data-leg={ic ? undefined : `${part.id}:${i}`} cx={p.x} cy={p.y} r={6.5} className="leg" pointerEvents={ic ? 'none' : undefined} />;
           })}
         </g>
       ))}
 
-      {probes &&
-        (['black', 'red'] as const).map((color) => {
-          const h = hole(probes[color]);
-          const dragging = ghost?.drag.kind === 'probe' && ghost.drag.probe === color;
-          const x = dragging ? ghost!.x : h.x;
-          const y = dragging ? ghost!.y : h.y;
-          const side = color === 'red' ? PITCH : -PITCH;
-          return (
-            <g key={color} data-probe={color} className="probe">
-              <line x1={x} y1={y} x2={x + side} y2={y - 22} stroke={color === 'red' ? '#d62828' : '#111'} strokeWidth={4} />
-              <circle cx={x + side} cy={y - 22} r={8} fill={color === 'red' ? '#d62828' : '#111'} />
-              <circle cx={x} cy={y} r={2.5} fill="#ffd60a" />
-            </g>
-          );
-        })}
+      {(Object.entries(probes) as [ProbeColor, string][]).map(([color, at]) => {
+        const h = hole(at);
+        const dragging = ghost?.drag.kind === 'probe' && ghost.drag.probe === color;
+        const x = dragging ? ghost!.x : h.x;
+        const y = dragging ? ghost!.y : h.y;
+        const side = color === 'red' || color === 'ch2' ? PITCH : -PITCH;
+        const up = y < 60 ? -22 : 22;
+        return (
+          <g key={color} data-probe={color} className="probe">
+            <line x1={x} y1={y} x2={x + side} y2={y - up} stroke={PROBE_COLORS[color]} strokeWidth={4} />
+            <circle cx={x + side} cy={y - up} r={9} fill={PROBE_COLORS[color]} />
+            {color.startsWith('ch') && <text x={x + side} y={y - up + 3} textAnchor="middle" className="tiny">{color.slice(2)}</text>}
+            <circle cx={x} cy={y} r={2.5} fill="#ffd60a" />
+          </g>
+        );
+      })}
     </svg>
   );
 }

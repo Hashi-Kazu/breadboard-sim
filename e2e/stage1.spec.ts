@@ -38,11 +38,11 @@ test('LEDを光らせて、テスターで測る', async ({ page }) => {
   const led = page.getByTestId('led');
   await expect(led).toHaveAttribute('data-brightness', '0.00');
   await page.getByRole('button', { name: /電源/ }).click();
-  expect(Number(await led.getAttribute('data-brightness'))).toBeGreaterThan(0.9);
+  await expect.poll(async () => Number(await led.getAttribute('data-brightness'))).toBeGreaterThan(0.9);
   await page.screenshot({ path: 'test-results/stage1-led-on.png' });
 
   await page.getByRole('button', { name: '電圧', exact: true }).click();
-  await expect(page.getByTestId('reading')).toHaveText('2.99 V') // 内部抵抗の分だけ 3V より下がる;
+  await expect(page.getByTestId('reading')).toHaveText('2.99 V'); // 内部抵抗の分だけ 3V より下がる
   await page.getByRole('button', { name: '抵抗', exact: true }).click();
   await expect(page.getByTestId('reading')).toContainText('電源をOFF');
   expect(errors).toEqual([]);

@@ -1,0 +1,69 @@
+{
+  "id": "pnp",
+  "title": "2SA1015でLEDをスイッチング",
+  "goal": "PNPトランジスタを使ってLEDを点灯させます。NPNとは向きが逆です。",
+  "schematic": [
+    "3V ── E",
+    "      B ─[10kΩ]─[スイッチ]── (−)   2SA1015",
+    "      C ─[51Ω]──▶|── (−)"
+  ],
+  "parts": {
+    "bat2": 1,
+    "2sa1015": 1,
+    "tact": 1,
+    "r10000": 1,
+    "r51": 1,
+    "led-red": 1
+  },
+  "hints": [
+    "PNPはエミッタを＋につなぎます。",
+    "ベースを抵抗を通して−側に引くと電流が流れます。"
+  ],
+  "steps": [
+    {
+      "label": "押すと点灯",
+      "phases": [
+        {
+          "set": {
+            "pressed": false
+          },
+          "seconds": 0.2,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 0
+            }
+          ]
+        },
+        {
+          "set": {
+            "pressed": true
+          },
+          "seconds": 0.2,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 1
+            },
+            {
+              "type": "uses",
+              "kind": "pnp"
+            }
+          ]
+        },
+        {
+          "set": {
+            "pressed": false
+          },
+          "seconds": 0.2,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

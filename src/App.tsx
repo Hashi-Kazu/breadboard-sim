@@ -1,43 +1,82 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { nearestHole } from './board/holes';
 import {
-  addPart, commit, initHistory, moveLeg, movePart, occupant, redo, remaining, removePart, rotatePart, undo, type BoardState,
+  addPart, commit, emptyBoard, initHistory, moveLeg, movePart, occupant, redo, remaining, removePart, rotatePart, undo,
+  updatePart, updateSettings, type BoardState, type History, type Settings,
 } from './board/model';
-import { solveBoard } from './board/netlist';
 import { LED_MODEL, PART_TYPES, partType } from './parts/catalog';
-import { measure, type TesterMode } from './tester/tester';
+import { parse, PROGRESS_KEY, serialize, STORAGE_KEY } from './store/save';
+import { format, measure, type TesterMode } from './tester/tester';
 import Board, { svgPoint, type ProbeColor } from './ui/Board';
+import { FaultPanel, Inspector, JackPanel, Scope, TaskPanel } from './ui/Panels';
+import { useSimulation } from './ui/useSimulation';
 
 const MODES: [TesterMode, string][] = [['voltage', '電圧'], ['current', '電流'], ['resistance', '抵抗'], ['continuity', '導通']];
 const BLOCKED = 'そこには挿せません。1つの穴に挿せる足は1本だけです。';
 
+const stored = () => parse(localStorage.getItem(STORAGE_KEY) ?? '') ?? emptyBoard();
+const storedProgress = (): string[] => {
+  try {
+    const list = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
 export default function App() {
-  const [history, setHistory] = useState(() => initHistory());
+  const [history, setHistory] = useState<History>(() => initHistory(stored()));
   const [power, setPower] = useState(false);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [selectedHole, setSelectedHole] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
   const [mode, setMode] = useState<TesterMode | null>(null);
-  const [probes, setProbes] = useState<Record<ProbeColor, string>>({ red: 'T+25', black: 'T-25' });
-  const [nextProbe, setNextProbe] = useState<ProbeColor>('red');
+  const [probes, setProbes] = useState<Record<ProbeColor, string>>({ red: 'T+25', black: 'T-25', ch1: 'a20', ch2: 'a40' });
+  const [nextProbe, setNextProbe] = useState<'red' | 'black'>('red');
+  const [scopeOn, setScopeOn] = useState(false);
+  const [picking, setPicking] = useState<'ch1' | 'ch2' | null>(null);
+  const [span, setSpan] = useState(2);
+  const [learning, setLearning] = useState(false);
+  const [done, setDone] = useState(storedProgress);
+  const [flowOn, setFlowOn] = useState(false);
   const [message, setMessage] = useState('');
   const [zoom, setZoom] = useState(1);
   const state = history.present;
   const paletteDrag = useRef<{ x: number; y: number } | null>(null);
 
-  const solution = useMemo(() => solveBoard(state.parts, power), [state.parts, power]);
+  // 値の変更や故障は、元に戻す履歴に残さない
+  const patch = (change: (board: BoardState) => BoardState) => setHistory((h) => ({ ...h, present: change(h.present) }));
+
+  const live = mode === 'voltage' || mode === 'current';
+  const sim = useSimulation(
+    state.parts,
+    power,
+    live ? { mode, red: probes.red, black: probes.black } : null,
+    scopeOn ? { ch1: probes.ch1, ch2: probes.ch2, window: span } : null,
+    (damage) => patch((board) => Object.entries(damage).reduce((b, [id, code]) => updatePart(b, id, { damaged: code }), board)),
+  );
+
+  useEffect(() => localStorage.setItem(STORAGE_KEY, serialize(state)), [state]);
+  useEffect(() => localStorage.setItem(PROGRESS_KEY, JSON.stringify(done)), [done]);
+
   const brightness = useMemo(() => {
     const result: Record<string, number> = {};
-    if (!solution.ok) return result;
+    if (!power) return result;
     for (const p of state.parts) {
       if (partType(p.type).kind !== 'led') continue;
       // 目の感じ方に合わせて、小さい電流でも光って見えるようにする
-      const i = Math.max(0, solution.current(p.id));
+      const i = Math.max(0, sim.stats.current[p.id] ?? 0);
       result[p.id] = i < 20e-6 ? 0 : Math.min(1, Math.sqrt(i / LED_MODEL.ratedAmps));
     }
     return result;
-  }, [solution, state.parts]);
-  const reading = mode ? measure(state.parts, power, mode, probes.red, probes.black) : null;
+  }, [power, sim.stats, state.parts]);
+
+  let reading: { ok: boolean; text: string } | null = null;
+  if (mode === 'resistance' || mode === 'continuity') reading = measure(state.parts, power, mode, probes.red, probes.black);
+  else if (mode) {
+    const value = power ? (sim.stats.meter ?? 0) : 0;
+    reading = { ok: true, text: format(value, mode === 'voltage' ? 'V' : 'A') };
+  }
 
   const apply = (next: BoardState | null, failure = BLOCKED) => {
     if (next) setHistory((h) => commit(h, next));
@@ -53,9 +92,11 @@ export default function App() {
     setSelectedPart(null);
   };
   const rotate = () => selectedPart && apply(rotatePart(state, selectedPart), '回転できる空き穴がありません。');
+  const change = (id: string, settings: Settings) => patch((board) => updateSettings(board, id, settings));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const key = e.key.toLowerCase();
       if (e.ctrlKey || e.metaKey) {
         if (key === 'z' && !e.shiftKey) setHistory(undo);
@@ -66,6 +107,7 @@ export default function App() {
       else if (key === 'r') rotate();
       else if (key === 'escape') {
         setArmed(null);
+        setPicking(null);
         setSelectedPart(null);
         setSelectedHole(null);
       }
@@ -94,6 +136,11 @@ export default function App() {
 
   const tapHole = (id: string) => {
     if (armed) return place(armed, id);
+    if (picking) {
+      setProbes((p) => ({ ...p, [picking]: id }));
+      setPicking(null);
+      return;
+    }
     if (mode) {
       setProbes((p) => ({ ...p, [nextProbe]: id }));
       setNextProbe(nextProbe === 'red' ? 'black' : 'red');
@@ -103,7 +150,25 @@ export default function App() {
     setSelectedPart(occupant(state.parts, id)?.id ?? null);
   };
 
+  const exportFile = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([serialize(state)], { type: 'application/json' }));
+    a.download = 'breadboard.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const importFile = async (file: File) => {
+    const board = parse(await file.text());
+    apply(board, 'このファイルは読み込めません。このアプリで書き出したJSONを選んでください。');
+    if (board) setSelectedPart(null);
+  };
+
   const selected = state.parts.find((p) => p.id === selectedPart);
+  const shown: Partial<Record<ProbeColor, string>> = {
+    ...(mode ? { black: probes.black, red: probes.red } : {}),
+    ...(scopeOn ? { ch1: probes.ch1, ch2: probes.ch2 } : {}),
+  };
+  const has = (kind: string) => state.parts.some((p) => partType(p.type).kind === kind);
 
   return (
     <div className="app">
@@ -122,6 +187,26 @@ export default function App() {
           <input type="checkbox" checked={state.unlimited} onChange={(e) => apply({ ...state, unlimited: e.target.checked })} />
           数量制限なし
         </label>
+        <label>
+          <input type="checkbox" checked={flowOn} onChange={(e) => setFlowOn(e.target.checked)} />
+          電流の流れ
+        </label>
+        <button onClick={exportFile}>書き出し</button>
+        <label className="file">
+          読み込み
+          <input
+            type="file"
+            accept="application/json,.json"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void importFile(f);
+              e.target.value = '';
+            }}
+          />
+        </label>
+        <button className={learning ? 'armed' : ''} aria-pressed={learning} onClick={() => setLearning(!learning)}>
+          {learning ? '課題モード' : '自由実験モード'}
+        </button>
       </header>
 
       <nav className="palette" aria-label="部品">
@@ -147,16 +232,30 @@ export default function App() {
       </nav>
 
       <main>
-        {!solution.ok && <p className="error" role="alert">{solution.error}</p>}
+        {learning && (
+          <TaskPanel
+            parts={state.parts}
+            done={done}
+            onPassed={(key) => setDone((d) => (d.includes(key) ? d : [...d, key]))}
+            onClear={() => {
+              apply({ ...state, parts: [] });
+              setPower(false);
+            }}
+          />
+        )}
+        {sim.error && <p className="error" role="alert">{sim.error}</p>}
+        {power && sim.speed < 0.8 && <p className="error">計算が追いつかず、実時間の約{Math.round(sim.speed * 100)}%の速さで動いています。</p>}
         <p className="status" role="status">
           {message ||
             (armed
               ? `${partType(armed).label}: 置きたい穴をタップ(クリック)してください。Escで取り消し`
-              : selected
-                ? `${partType(selected.type).label}: 足の穴 ${selected.legs.join(' と ')}`
-                : selectedHole
-                  ? `${selectedHole}: 色の付いた穴は内部でつながっています`
-                  : '部品を選んで盤面に置いてください。足の丸をドラッグすると、片方の足だけ移動できます。')}
+              : picking
+                ? `${picking.toUpperCase()}を当てる穴をタップしてください`
+                : selected
+                  ? `${partType(selected.type).label}: 足の穴 ${selected.legs.join(' と ')}`
+                  : selectedHole
+                    ? `${selectedHole}: 色の付いた穴は内部でつながっています`
+                    : '部品を選んで盤面に置いてください。足の丸をドラッグすると、片方の足だけ移動できます。')}
         </p>
         <div className="scroll">
           <Board
@@ -164,8 +263,9 @@ export default function App() {
             zoom={zoom}
             selectedPart={selectedPart}
             selectedHole={selectedHole}
-            probes={mode ? probes : null}
+            probes={shown}
             brightness={brightness}
+            flow={power && flowOn ? sim.stats.current : null}
             onTapHole={tapHole}
             onTapPart={(id) => {
               setSelectedPart(id);
@@ -175,11 +275,23 @@ export default function App() {
               setSelectedPart(null);
               setSelectedHole(null);
             }}
+            onPress={(id, on) => change(id, { on })}
             onMoveLeg={(id, leg, to) => apply(moveLeg(state, id, leg, to))}
             onMovePart={(id, dx, dy) => apply(movePart(state, id, dx, dy))}
             onMoveProbe={(probe, to) => setProbes((p) => ({ ...p, [probe]: to }))}
           />
         </div>
+
+        <FaultPanel faults={sim.faults} parts={state.parts} onSelect={setSelectedPart} />
+
+        {selected && (
+          <Inspector
+            part={selected}
+            amps={power ? sim.stats.current[selected.id] : undefined}
+            onChange={(s) => change(selected.id, s)}
+            onReplace={() => patch((board) => updatePart(board, selected.id, { damaged: undefined }))}
+          />
+        )}
 
         <section className="tester" aria-label="テスター">
           <h2>テスター</h2>
@@ -197,6 +309,32 @@ export default function App() {
             </>
           )}
         </section>
+
+        <section className="panel" aria-label="オシロスコープ">
+          <label>
+            <input type="checkbox" checked={scopeOn} onChange={(e) => setScopeOn(e.target.checked)} />
+            オシロスコープ(2ch)
+          </label>
+          {scopeOn && (
+            <>
+              <button className={picking === 'ch1' ? 'armed' : ''} onClick={() => setPicking('ch1')}>CH1(黄): {probes.ch1}</button>
+              <button className={picking === 'ch2' ? 'armed' : ''} onClick={() => setPicking('ch2')}>CH2(水色): {probes.ch2}</button>
+              <Scope trace={sim.trace} span={span} onSpan={setSpan} />
+              <p>電圧は電池の−側を基準にしています。</p>
+            </>
+          )}
+        </section>
+
+        {(has('speaker') || has('jack') || has('coil')) && (
+          <section className="panel" aria-label="音">
+            <button className={sim.sound ? 'armed' : ''} onClick={sim.toggleSound}>音 {sim.sound ? 'ON' : 'OFF'}</button>
+            <label>
+              音量
+              <input type="range" min={0} max={1} step={0.05} value={sim.volume} onChange={(e) => sim.setVolume(Number(e.target.value))} />
+            </label>
+          </section>
+        )}
+        {has('jack') && <JackPanel onInput={sim.setInput} />}
       </main>
     </div>
   );

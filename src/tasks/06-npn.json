@@ -1,0 +1,70 @@
+{
+  "id": "npn",
+  "title": "2SC1815でLEDをスイッチング",
+  "goal": "スイッチに流す小さな電流で、NPNトランジスタを使ってLEDを点灯させます。",
+  "schematic": [
+    "3V ─[51Ω]──▶|── C",
+    "3V ─[スイッチ]─[10kΩ]── B   2SC1815",
+    "                       E ── (−)"
+  ],
+  "parts": {
+    "bat2": 1,
+    "2sc1815": 1,
+    "tact": 1,
+    "r10000": 1,
+    "r51": 1,
+    "led-red": 1
+  },
+  "hints": [
+    "平らな面を正面にして、左から E・C・B です。",
+    "NPNはエミッタを−に、LEDと抵抗はコレクタ側に入れます。",
+    "ベースには10kΩを通してスイッチをつなぎます。"
+  ],
+  "steps": [
+    {
+      "label": "押すと点灯",
+      "phases": [
+        {
+          "set": {
+            "pressed": false
+          },
+          "seconds": 0.2,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 0
+            }
+          ]
+        },
+        {
+          "set": {
+            "pressed": true
+          },
+          "seconds": 0.2,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 1
+            },
+            {
+              "type": "uses",
+              "kind": "npn"
+            }
+          ]
+        },
+        {
+          "set": {
+            "pressed": false
+          },
+          "seconds": 0.2,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "id": "series-parallel",
+  "title": "LEDの直列と並列",
+  "goal": "同じ2個のLEDを、直列と並列の両方でつないで光らせます。それぞれ組み立てて「判定する」を押します。",
+  "schematic": [
+    "直列: 4.5V ─[51Ω]──▶|──▶|── (−)",
+    "並列: 3V ─┬─[51Ω]──▶|─┬─ (−)",
+    "          └─[51Ω]──▶|─┘"
+  ],
+  "parts": {
+    "bat3": 1,
+    "bat2": 1,
+    "led-red": 2,
+    "r51": 2
+  },
+  "hints": [
+    "赤色LEDは1個で約2V必要です。直列にすると足し算になります。",
+    "3Vでは直列の2個は光りません。4.5Vを使います。",
+    "並列では、LEDごとに抵抗を1本ずつ入れます。"
+  ],
+  "steps": [
+    {
+      "label": "直列で点灯",
+      "phases": [
+        {
+          "seconds": 0.3,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 2
+            },
+            {
+              "type": "topology",
+              "value": "series"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "並列で点灯",
+      "phases": [
+        {
+          "seconds": 0.3,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 2
+            },
+            {
+              "type": "topology",
+              "value": "parallel"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

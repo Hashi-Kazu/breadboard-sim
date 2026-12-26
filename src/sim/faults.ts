@@ -1,0 +1,160 @@
+// 失敗の検出と、初心者向けの段階的な解説
+import { netsOf } from '../board/netlist';
+import type { Part } from '../board/model';
+import { AMP_MODEL, BJT_MAX, isOffBoard, LED_MODEL, partType, PHOTO_MAX, RESISTOR_WATTS } from '../parts/catalog';
+
+export type FaultCode =
+  | 'short' | 'led-reverse' | 'led-overcurrent' | 'resistor-power' | 'cap-reverse' | 'cap-overvoltage'
+  | 'bjt-pins' | 'bjt-rating' | 'ic-reversed' | 'ic-undervoltage' | 'same-row' | 'open';
+
+export interface Fault {
+  code: FaultCode;
+  partId: string;
+  /** 何が起きたか */
+  what: string;
+  /** なぜか */
+  why: string;
+  /** どう直すか */
+  fix: string;
+}
+
+const TEXT: Record<FaultCode, [string, string, string]> = {
+  short: ['電源がショートしています', '電池の＋と−が、抵抗などをほとんど通らずにつながっています。大きな電流が流れ、電池や線が熱くなります。', '電源を切り、＋レールと−レールを直接つないでいる線や、同じ列に挿した線がないか確認してください。'],
+  'led-reverse': ['LEDが逆向きです', 'LEDは＋(アノード、長い足)から−(カソード、短い足)の向きにしか電流が流れません。', 'LEDの足を入れ替えて、「＋」の印がある足を電池の＋側にしてください。'],
+  'led-overcurrent': ['LEDに電流が流れすぎています', 'LEDは自分で電流を制限できません。直列の抵抗がないか、小さすぎます。定格は20mAです。', 'LEDと直列に抵抗を入れてください。3Vなら51Ω、4.5Vなら160Ω以上が目安です。'],
+  'resistor-power': ['抵抗が定格の1/4Wを超えています', '抵抗にかかる電圧が大きく、消費電力(電圧×電流)が0.25Wを超えて発熱しています。', '抵抗値を大きくするか、抵抗を電源に直接つながないようにしてください。'],
+  'cap-reverse': ['電解コンデンサが逆向きです', '電解コンデンサには極性があります。逆向きに電圧をかけると内部が壊れ、破裂することもあります。', '「−」の帯がある足を、電圧の低い側(−側)につないでください。'],
+  'cap-overvoltage': ['コンデンサの耐圧を超えています', '表示の耐圧より高い電圧がかかると、内部の絶縁が壊れます。', '電源電圧を下げるか、耐圧の高いコンデンサを使ってください。'],
+  'bjt-pins': ['トランジスタの足の向きが違うようです', 'コレクタとエミッタの電圧が逆になっています。平らな面を正面にして、左から E・C・B です。', '足の順番を確認し、NPNはエミッタを−側、PNPはエミッタを＋側につないでください。'],
+  'bjt-rating': ['トランジスタの最大定格を超えています', 'ベースに抵抗を入れずに電圧をかけるなど、流してよい電流やかけてよい電圧を超えています。', 'ベースには必ず抵抗(10kΩなど)を入れ、コレクタにも負荷の抵抗を入れてください。'],
+  'ic-reversed': ['LM386が逆向きに挿さっています', 'ICは切り欠き(丸印)の向きで足の番号が決まります。180度逆に挿すと、電源が違う足に加わります。', 'ICを選んで「回転」を押し、向きを入れ替えてください。1番ピンは丸印のそばです。'],
+  'ic-undervoltage': ['LM386の電源電圧が足りません', `LM386は${AMP_MODEL.minVolts}V以上の電源が必要です。足りないと正しく増幅できません。`, '4.5Vの電池ボックスを使うか、電池ボックスを直列につないで電圧を上げてください。'],
+  'same-row': ['部品の足が、内部でつながった同じ場所に挿さっています', 'その列(またはレール)の穴は中でつながっているので、電流は部品を通らず、部品がないのと同じになります。', '片方の足を別の列に挿し直してください。穴をクリックすると、つながっている範囲が分かります。'],
+  open: ['回路が閉じていません', '電流は、電池の＋から出て−に戻る道がひと回りつながっていないと流れません。どこにもつながっていない足があります。', '足のある列に、次の部品か線がつながっているか、1か所ずつたどって確認してください。'],
+};
+
+const fault = (code: FaultCode, partId: string): Fault => ({ code, partId, what: TEXT[code][0], why: TEXT[code][1], fix: TEXT[code][2] });
+
+interface Probe {
+  voltageAt(net: string): number;
+  currentOf(id: string): number;
+  baseCurrentOf(id: string): number;
+}
+
+/** どれくらい続いたら壊れるか(秒) */
+const BREAK_AFTER = 0.3;
+
+export class FaultMonitor {
+  private active = new Map<string, { fault: Fault; seen: number }>();
+  private stress = new Map<string, number>();
+  private damage: Record<string, string> = {};
+  private time = 0;
+
+  reset() {
+    this.active.clear();
+    this.stress.clear();
+    this.damage = {};
+    this.time = 0;
+  }
+
+  /** 配線を変えたら、直前の警告は消して見直す */
+  forget() {
+    this.active.clear();
+    this.stress.clear();
+  }
+
+  private report(code: FaultCode, partId: string) {
+    this.active.set(`${code}:${partId}`, { fault: fault(code, partId), seen: this.time });
+  }
+
+  /** 限界を超えた状態が続くと壊れる */
+  private strain(code: FaultCode, partId: string, over: boolean, dt: number, breaks = true) {
+    const key = `${code}:${partId}`;
+    if (!over) {
+      this.stress.delete(key);
+      return;
+    }
+    const total = (this.stress.get(key) ?? 0) + dt;
+    this.stress.set(key, total);
+    this.report(code, partId);
+    if (breaks && total >= BREAK_AFTER) this.damage[partId] = code;
+  }
+
+  observe(parts: Part[], probe: Probe, dt: number) {
+    this.time += dt;
+    for (const p of parts) {
+      if (p.damaged) continue;
+      const t = partType(p.type);
+      const v = netsOf(p).map((n) => probe.voltageAt(n));
+      const i = Math.abs(probe.currentOf(p.id));
+      switch (t.kind) {
+        case 'battery': this.strain('short', p.id, i > 1, dt, false); break;
+        case 'led':
+          if (v[1] - v[0] > 1) this.report('led-reverse', p.id);
+          this.strain('led-overcurrent', p.id, probe.currentOf(p.id) > LED_MODEL.maxAmps, dt);
+          break;
+        case 'resistor': this.strain('resistor-power', p.id, i * i * t.value > RESISTOR_WATTS, dt); break;
+        case 'ecap':
+          this.strain('cap-reverse', p.id, v[0] - v[1] < -1, dt);
+          this.strain('cap-overvoltage', p.id, Math.abs(v[0] - v[1]) > t.rating!, dt);
+          break;
+        case 'npn':
+        case 'pnp': {
+          const s = t.kind === 'pnp' ? -1 : 1;
+          const [e, c, b] = v;
+          const vce = s * (c - e);
+          const veb = s * (e - b);
+          const ib = Math.abs(probe.baseCurrentOf(p.id));
+          if (vce < -0.5) this.report('bjt-pins', p.id);
+          this.strain('bjt-rating', p.id, i > BJT_MAX.ic || ib > BJT_MAX.ib || vce > BJT_MAX.vce || veb > BJT_MAX.veb || i * Math.abs(vce) > BJT_MAX.watts, dt);
+          break;
+        }
+        case 'photo': this.strain('bjt-rating', p.id, v[1] - v[0] > PHOTO_MAX.vec || i > PHOTO_MAX.amps, dt); break;
+        case 'ic386': {
+          const supply = v[5] - v[3];
+          // 180度回すと 2番の位置に6番、8番の位置に4番が来る
+          const reversed = supply < 1 && v[1] - v[7] >= 2;
+          if (reversed || supply < -0.5) this.report('ic-reversed', p.id);
+          else if (supply > 0.5 && supply < AMP_MODEL.minVolts - 0.2) this.report('ic-undervoltage', p.id);
+          this.strain('ic-reversed', p.id, supply < -1 || supply > AMP_MODEL.maxVolts, dt);
+          break;
+        }
+      }
+    }
+  }
+
+  takeDamage() {
+    const d = this.damage;
+    this.damage = {};
+    return d;
+  }
+
+  /** いま起きている失敗と、配線だけで分かる失敗 */
+  faults(parts: Part[], power: boolean): Fault[] {
+    const result = new Map<string, Fault>();
+    for (const [key, a] of this.active) {
+      // 点滅回路などで表示がちらつかないように少し残す
+      if (power && this.time - a.seen < 1.5) result.set(key, a.fault);
+    }
+    for (const p of parts) if (p.damaged) result.set(`${p.damaged}:${p.id}`, fault(p.damaged as FaultCode, p.id));
+    for (const f of wiringFaults(parts, power)) result.set(`${f.code}:${f.partId}`, f);
+    return [...result.values()];
+  }
+}
+
+const TWO_TERMINAL = ['resistor', 'led', 'ecap', 'ccap', 'photo', 'speaker', 'coil'];
+
+export function wiringFaults(parts: Part[], power: boolean): Fault[] {
+  const out: Fault[] = [];
+  const uses = new Map<string, number>();
+  for (const p of parts) for (const n of netsOf(p)) uses.set(n, (uses.get(n) ?? 0) + 1);
+  for (const p of parts) {
+    const t = partType(p.type);
+    const n = netsOf(p);
+    const two = TWO_TERMINAL.includes(t.kind) || t.kind === 'tact';
+    const bjt = t.kind === 'npn' || t.kind === 'pnp';
+    if ((two || bjt || isOffBoard(t.kind)) && new Set(n).size < n.length) out.push(fault('same-row', p.id));
+    else if (power && (two || bjt || t.kind === 'battery') && n.some((net) => uses.get(net) === 1)) out.push(fault('open', p.id));
+  }
+  return out;
+}

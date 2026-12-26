@@ -1,0 +1,61 @@
+{
+  "id": "tact",
+  "title": "タクトスイッチで点灯",
+  "goal": "スイッチを押している間だけLEDが光るようにします。",
+  "schematic": [
+    "3V ─[スイッチ]─[51Ω]──▶|── (−)"
+  ],
+  "parts": {
+    "bat2": 1,
+    "tact": 1,
+    "r51": 1,
+    "led-red": 1
+  },
+  "hints": [
+    "スイッチは電流の通り道の途中に入れます。",
+    "電池、スイッチ、抵抗、LEDを一列(直列)につなぎます。"
+  ],
+  "steps": [
+    {
+      "label": "押すと点灯、離すと消灯",
+      "phases": [
+        {
+          "set": {
+            "pressed": false
+          },
+          "seconds": 0.2,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 0
+            }
+          ]
+        },
+        {
+          "set": {
+            "pressed": true
+          },
+          "seconds": 0.2,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "set": {
+            "pressed": false
+          },
+          "seconds": 0.2,
+          "expect": [
+            {
+              "type": "litLeds",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

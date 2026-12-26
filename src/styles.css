@@ -8,7 +8,7 @@ button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid
 button:disabled { opacity: 0.4; cursor: default; }
 button.armed { border-color: #ffd60a; background: #4a4520; }
 button.power.on { background: #2b9348; border-color: #6fd58a; }
-.palette { display: flex; flex-direction: column; gap: 4px; }
+.palette { display: flex; flex-direction: column; gap: 4px; align-self: start; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
 .palette button { display: flex; justify-content: space-between; gap: 8px; text-align: left; font-size: 13px; flex: none; user-select: none; }
 .palette small { color: #a9b3bf; white-space: nowrap; }
 .scroll { overflow: auto; background: #2b323c; border-radius: 8px; padding: 6px; }
@@ -33,6 +33,26 @@ button.power.on { background: #2b9348; border-color: #6fd58a; }
 .tester p { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: #a9b3bf; }
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); }
-  .palette { flex-direction: row; overflow-x: auto; }
+  .palette { flex-direction: row; overflow-x: auto; position: static; max-height: none; }
   .palette button { touch-action: pan-x; flex-direction: column; }
 }
+.panel { background: #2b323c; border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 14px; }
+.panel p { margin: 6px 0; }
+.panel label { margin-right: 12px; display: inline-flex; gap: 6px; align-items: center; }
+.panel button { margin: 2px 4px 2px 0; }
+.panel pre { font-family: ui-monospace, 'MS Gothic', monospace; overflow-x: auto; }
+select, input[type='number'] { font: inherit; background: #313945; color: inherit; border: 1px solid #56606d; border-radius: 6px; padding: 4px 8px; margin-right: 8px; }
+input[type='number'] { width: 80px; }
+.pass { color: #7ee29b; font-weight: 700; }
+.fault { border-left: 4px solid #ffb703; padding-left: 10px; margin: 8px 0; }
+.fault button { margin-left: 8px; }
+.file input { width: 1px; height: 1px; opacity: 0; position: absolute; }
+.file { border: 1px solid #56606d; border-radius: 6px; padding: 6px 12px; background: #313945; cursor: pointer; }
+.tiny { fill: #fff; font-size: 8px; pointer-events: none; }
+.tiny.dark { fill: #111; }
+.broken { fill: #ffdd00; stroke: #000; stroke-width: 0.6; font-size: 22px; font-weight: 900; pointer-events: none; }
+.flow { fill: none; stroke: #ffef5a; stroke-dasharray: 3 9; stroke-linecap: round; pointer-events: none; animation: flow linear infinite; }
+@keyframes flow { from { stroke-dashoffset: 12; } to { stroke-dashoffset: 0; } }
+.scope { width: 100%; max-width: 640px; background: #0d1410; border-radius: 6px; display: block; margin-top: 6px; }
+.scope line { stroke: #2c4436; stroke-width: 1; }
+.scope polyline { fill: none; stroke-width: 1.5; }

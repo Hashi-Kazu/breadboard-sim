@@ -1,0 +1,225 @@
+import { useState } from 'react';
+import type { Part, Settings } from '../board/model';
+import { DEFAULT_LUX, DEFAULT_POSITION } from '../board/netlist';
+import { coilValues, DEFAULT_COIL, WIRE_METERS } from '../parts/coil';
+import { partType } from '../parts/catalog';
+import type { Fault } from '../sim/faults';
+import type { SignalInput } from '../sim/worker';
+import { judgeStep, TASKS, type Judgement, type Task } from '../tasks/judge';
+
+/** 選んだ部品の操作 */
+export function Inspector({ part, amps, onChange, onReplace }: {
+  part: Part;
+  amps: number | undefined;
+  onChange: (settings: Settings) => void;
+  onReplace: () => void;
+}) {
+  const t = partType(part.type);
+  const s = part.settings ?? {};
+  const coil = s.coil ?? DEFAULT_COIL;
+  const c = coilValues(coil);
+  return (
+    <section className="panel" aria-label="選んだ部品">
+      <h2>{t.label}</h2>
+      <p>{t.pins.map((pin, i) => `${pin}: ${part.legs[i]}`).join(' / ')}</p>
+      {part.damaged && (
+        <p className="error">
+          この部品は壊れています。 <button onClick={onReplace}>新品に交換</button>
+        </p>
+      )}
+      {t.kind === 'tact' && (
+        <label>
+          <input type="checkbox" checked={!!s.on} onChange={(e) => onChange({ on: e.target.checked })} />
+          押したままにする(本体を押している間もONになります)
+        </label>
+      )}
+      {t.kind === 'slide' && <button onClick={() => onChange({ on: !s.on })}>つまみを{s.on ? '左' : '右'}へ</button>}
+      {t.kind === 'pot' && (
+        <label>
+          つまみ
+          <input type="range" min={0} max={1} step={0.01} value={s.position ?? DEFAULT_POSITION} onChange={(e) => onChange({ position: Number(e.target.value) })} />
+          {Math.round((s.position ?? DEFAULT_POSITION) * 100)}%
+        </label>
+      )}
+      {t.kind === 'photo' && (
+        <label>
+          明るさ
+          <input type="range" min={0} max={1000} step={10} value={s.lux ?? DEFAULT_LUX} onChange={(e) => onChange({ lux: Number(e.target.value) })} />
+          {s.lux ?? DEFAULT_LUX} lx
+        </label>
+      )}
+      {t.kind === 'coil' && (
+        <>
+          {([['turns', '巻数', 500], ['diameterMm', '直径(mm)', 200], ['lengthMm', '長さ(mm)', 300]] as const).map(([key, label, max]) => (
+            <label key={key}>
+              {label}
+              <input type="number" min={1} max={max} value={coil[key]} onChange={(e) => onChange({ coil: { ...coil, [key]: Math.min(max, Math.max(1, Number(e.target.value))) } })} />
+            </label>
+          ))}
+          <p>
+            インダクタンス 約{(c.henries * 1000).toFixed(3)} mH / 直流抵抗 約{c.ohms.toFixed(1)} Ω / 使う線 約{c.usedMeters.toFixed(1)} m
+            {c.tooLong && <span className="error"> (線は{WIRE_METERS}mしかありません)</span>}
+          </p>
+        </>
+      )}
+      {amps !== undefined && ['resistor', 'led', 'speaker', 'coil'].includes(t.kind) && <p>流れている電流: 約{(Math.abs(amps) * 1000).toFixed(2)} mA</p>}
+    </section>
+  );
+}
+
+/** 失敗の解説。答えはすぐに見せず、ヒントを1つずつ出す */
+export function FaultPanel({ faults, parts, onSelect }: { faults: Fault[]; parts: Part[]; onSelect: (id: string) => void }) {
+  const [level, setLevel] = useState<Record<string, number>>({});
+  if (!faults.length) return null;
+  return (
+    <section className="panel faults" aria-label="失敗の解説">
+      {faults.map((f) => {
+        const key = `${f.code}:${f.partId}`;
+        const shown = level[key] ?? 0;
+        const part = parts.find((p) => p.id === f.partId);
+        return (
+          <div key={key} data-fault={f.code} className="fault">
+            <strong>⚠ {f.what}</strong>
+            {part && <button onClick={() => onSelect(part.id)}>{partType(part.type).label}を見る</button>}
+            {shown >= 1 && <p>なぜ: {f.why}</p>}
+            {shown >= 2 && <p>直し方: {f.fix}</p>}
+            {shown < 2 && <button onClick={() => setLevel({ ...level, [key]: shown + 1 })}>ヒント{shown + 1}を見る</button>}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+export function TaskPanel({ parts, done, onPassed, onClear }: {
+  parts: Part[];
+  /** 合格した「課題id:段階」 */
+  done: string[];
+  onPassed: (key: string) => void;
+  onClear: () => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const [hints, setHints] = useState(0);
+  const [result, setResult] = useState<Judgement | null>(null);
+  const task: Task = TASKS[index];
+  const passed = (t: Task, step: number) => done.includes(`${t.id}:${step}`);
+  const complete = (t: Task) => t.steps.every((_, i) => passed(t, i));
+  const next = Math.max(0, task.steps.findIndex((_, i) => !passed(task, i)));
+
+  return (
+    <section className="panel" aria-label="課題">
+      <select
+        aria-label="課題を選ぶ"
+        value={index}
+        onChange={(e) => {
+          setIndex(Number(e.target.value));
+          setHints(0);
+          setResult(null);
+        }}
+      >
+        {TASKS.map((t, i) => (
+          <option key={t.id} value={i}>{complete(t) ? '✔ ' : ''}{i + 1}. {t.title}</option>
+        ))}
+      </select>
+      <button onClick={onClear}>盤面を片付ける</button>
+      <p>{task.goal}</p>
+      <details>
+        <summary>回路図</summary>
+        <pre>{task.schematic.join('\n')}</pre>
+      </details>
+      <p>使う部品: {Object.entries(task.parts).map(([key, n]) => `${partType(key).label}×${n}`).join('、')}(線は自由)</p>
+      {task.hints.slice(0, hints).map((h, i) => <p key={h}>ヒント{i + 1}: {h}</p>)}
+      {hints < task.hints.length && <button onClick={() => setHints(hints + 1)}>ヒントを見る</button>}
+      <div>
+        {task.steps.map((step, i) => (
+          <button
+            key={step.label}
+            onClick={() => {
+              const j = judgeStep(task, i, parts);
+              setResult(j);
+              if (j.pass) onPassed(`${task.id}:${i}`);
+            }}
+            className={i === next ? 'armed' : ''}
+          >
+            {passed(task, i) ? '✔ ' : ''}判定する{task.steps.length > 1 ? `: ${step.label}` : ''}
+          </button>
+        ))}
+      </div>
+      {result && <p role="alert" className={result.pass ? 'pass' : 'error'}>{result.pass ? '○ ' : '× '}{result.message}</p>}
+    </section>
+  );
+}
+
+export function JackPanel({ onInput }: { onInput: (input: SignalInput) => void }) {
+  const [kind, setKind] = useState<SignalInput['kind']>('off');
+  const [freq, setFreq] = useState(440);
+  const [volts, setVolts] = useState(0.05);
+  const [file, setFile] = useState<{ samples: Float32Array; rate: number; name: string } | null>(null);
+  const send = (k: SignalInput['kind'], f: number, v: number, data = file) => {
+    setKind(k);
+    setFreq(f);
+    setVolts(v);
+    onInput({ kind: k, freq: f, volts: v, samples: data?.samples, rate: data?.rate });
+  };
+  const load = async (chosen: File) => {
+    const context = new AudioContext();
+    const buffer = await context.decodeAudioData(await chosen.arrayBuffer());
+    void context.close();
+    // 先頭の30秒だけ使う
+    const data = { samples: buffer.getChannelData(0).slice(0, buffer.sampleRate * 30), rate: buffer.sampleRate, name: chosen.name };
+    setFile(data);
+    send('file', freq, volts, data);
+  };
+  return (
+    <section className="panel" aria-label="ミニジャック入力">
+      <h2>ミニジャックに入れる音</h2>
+      <select aria-label="入力の種類" value={kind} onChange={(e) => send(e.target.value as SignalInput['kind'], freq, volts)}>
+        <option value="off">なし</option>
+        <option value="sine">テスト用の正弦波</option>
+        {file && <option value="file">{file.name}</option>}
+      </select>
+      <label>
+        音声ファイル
+        <input type="file" accept="audio/*" onChange={(e) => e.target.files?.[0] && load(e.target.files[0]).catch(() => alert('この音声ファイルは読み込めませんでした。'))} />
+      </label>
+      <label>
+        高さ
+        <input type="range" min={100} max={2000} step={10} value={freq} onChange={(e) => send(kind, Number(e.target.value), volts)} />
+        {freq} Hz
+      </label>
+      <label>
+        大きさ
+        <input type="range" min={0.01} max={0.3} step={0.01} value={volts} onChange={(e) => send(kind, freq, Number(e.target.value))} />
+        {Math.round(volts * 1000)} mV
+      </label>
+    </section>
+  );
+}
+
+const TIME_SPANS = [0.02, 0.2, 2, 10];
+
+export function Scope({ trace, span, onSpan }: { trace: [number, number, number][]; span: number; onSpan: (s: number) => void }) {
+  const W = 500;
+  const H = 180;
+  const peak = Math.max(1, ...trace.map((s) => Math.max(Math.abs(s[1]), Math.abs(s[2]))));
+  const range = [1, 2, 5, 10, 20, 50].find((r) => r >= peak) ?? 100;
+  const end = trace.length ? trace[trace.length - 1][0] : 0;
+  const begin = Math.max(0, end - span);
+  const line = (ch: 1 | 2) => trace.map((s) => `${(((s[0] - begin) / span) * W).toFixed(1)},${(H / 2 - (s[ch] / range) * (H / 2 - 6)).toFixed(1)}`).join(' ');
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="scope" data-testid="scope">
+        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => <line key={i} x1={(W / 10) * i} x2={(W / 10) * i} y1={0} y2={H} />)}
+        {[1, 2, 3].map((i) => <line key={i} y1={(H / 4) * i} y2={(H / 4) * i} x1={0} x2={W} />)}
+        <polyline points={line(1)} stroke="#ffd60a" />
+        <polyline points={line(2)} stroke="#38d6e8" />
+      </svg>
+      <p>
+        縦: ±{range}V / 横: 全体で{span >= 1 ? `${span}秒` : `${span * 1000}ミリ秒`}{' '}
+        {TIME_SPANS.map((s) => (
+          <button key={s} className={s === span ? 'armed' : ''} onClick={() => onSpan(s)}>{s >= 1 ? `${s}s` : `${s * 1000}ms`}</button>
+        ))}
+      </p>
+    </div>
+  );
+}

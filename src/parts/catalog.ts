@@ -1,29 +1,44 @@
-export type Kind = 'battery' | 'resistor' | 'led' | 'jumper' | 'clip' | 'tinwire';
+export type Kind =
+  | 'battery' | 'resistor' | 'led' | 'jumper' | 'clip' | 'tinwire'
+  | 'tact' | 'slide' | 'pot' | 'ecap' | 'ccap'
+  | 'npn' | 'pnp' | 'photo'
+  | 'ic386' | 'speaker' | 'jack' | 'coil';
 
 export interface PartType {
   key: string;
   kind: Kind;
   label: string;
-  /** 抵抗は Ω、電池は本数 */
+  /** 抵抗は Ω、電池は本数、コンデンサは F */
   value: number;
-  /** 書籍の部品リストの数量。Infinity は本数制限なし */
+  /** 部品リストの数量。Infinity は本数制限なし */
   quantity: number;
-  /** 置いたときの2本目の足の位置(列方向の穴数) */
-  span: number;
+  /** 置いたときの足の位置(1本目からの列方向の穴数) */
+  layout: number[];
+  /** 足の名前 */
+  pins: string[];
+  /** コンデンサの耐圧 */
+  rating?: number;
 }
 
+const two = (span: number) => [0, span];
 const resistor = (value: number, quantity: number, label: string): PartType => ({
-  key: `r${value}`, kind: 'resistor', label, value, quantity, span: 4,
+  key: `r${value}`, kind: 'resistor', label, value, quantity, layout: two(4), pins: ['1', '2'],
 });
 const battery = (cells: number): PartType => ({
-  key: `bat${cells}`, kind: 'battery', label: `電池ボックス 単3×${cells} (${cells * 1.5}V)`, value: cells, quantity: 1, span: 1,
+  key: `bat${cells}`, kind: 'battery', label: `電池ボックス 単3×${cells} (${cells * 1.5}V)`, value: cells, quantity: 1, layout: two(1), pins: ['＋', '−'],
+});
+const ecap = (uf: number, rating: number, quantity: number): PartType => ({
+  key: `c${uf}u`, kind: 'ecap', label: `電解コンデンサ ${uf}µF ${rating}V`, value: uf * 1e-6, rating, quantity, layout: two(1), pins: ['＋', '−'],
+});
+const simple = (key: string, kind: Kind, label: string, quantity: number, layout: number[], pins: string[]): PartType => ({
+  key, kind, label, value: 0, quantity, layout, pins,
 });
 
 export const PART_TYPES: PartType[] = [
   battery(1),
   battery(2),
   battery(3),
-  { key: 'led-red', kind: 'led', label: '赤色LED', value: 0, quantity: 2, span: 1 },
+  simple('led-red', 'led', '赤色LED', 2, two(1), ['A(＋)', 'K(−)']),
   resistor(10, 1, '抵抗 10Ω'),
   resistor(51, 2, '抵抗 51Ω'),
   resistor(75, 2, '抵抗 75Ω'),
@@ -31,9 +46,24 @@ export const PART_TYPES: PartType[] = [
   resistor(10000, 2, '抵抗 10kΩ'),
   resistor(100000, 1, '抵抗 100kΩ'),
   resistor(200000, 1, '抵抗 200kΩ'),
-  { key: 'jumper', kind: 'jumper', label: 'ジャンパーワイヤー', value: 0, quantity: 11, span: 5 },
-  { key: 'clip', kind: 'clip', label: 'ミノムシクリップ線', value: 0, quantity: 2, span: 8 },
-  { key: 'tinwire', kind: 'tinwire', label: 'スズめっき線', value: 0, quantity: Infinity, span: 2 },
+  { ...simple('vr10k', 'pot', '可変抵抗 10kΩ', 1, [0, 2, 4], ['1', '2(中央)', '3']), value: 10000 },
+  { ...simple('vr100k', 'pot', '可変抵抗 100kΩ', 1, [0, 2, 4], ['1', '2(中央)', '3']), value: 100000 },
+  ecap(10, 50, 3),
+  ecap(100, 25, 2),
+  ecap(220, 25, 1),
+  { key: 'c47n', kind: 'ccap', label: '積層セラミック 0.047µF', value: 0.047e-6, quantity: 1, layout: two(2), pins: ['1', '2'] },
+  simple('tact', 'tact', 'タクトスイッチ', 2, two(2), ['1', '2']),
+  simple('slide', 'slide', 'スライドスイッチ', 2, [0, 1, 2], ['左', '中央', '右']),
+  simple('2sc1815', 'npn', '2SC1815 (NPN)', 2, [0, 1, 2], ['E', 'C', 'B']),
+  simple('2sa1015', 'pnp', '2SA1015 (PNP)', 1, [0, 1, 2], ['E', 'C', 'B']),
+  simple('njl7502l', 'photo', 'フォトトランジスタ NJL7502L', 1, two(1), ['C', 'E']),
+  simple('lm386', 'ic386', 'IC LM386', 1, [0, 1, 2, 3], ['1 GAIN', '2 −IN', '3 ＋IN', '4 GND', '5 OUT', '6 Vs', '7 BYPASS', '8 GAIN']),
+  simple('speaker', 'speaker', 'スピーカー 8Ω', 1, two(1), ['＋', '−']),
+  simple('jack', 'jack', 'モノラルミニジャック', 1, two(1), ['信号', 'GND']),
+  simple('coil', 'coil', 'コイル(エナメル線+芯)', 1, two(1), ['1', '2']),
+  simple('jumper', 'jumper', 'ジャンパーワイヤー', 11, two(5), ['1', '2']),
+  simple('clip', 'clip', 'ミノムシクリップ線', 2, two(8), ['1', '2']),
+  simple('tinwire', 'tinwire', 'スズめっき線', Infinity, two(2), ['1', '2']),
 ];
 
 export const partType = (key: string): PartType => {
@@ -41,10 +71,22 @@ export const partType = (key: string): PartType => {
   if (!t) throw new Error(`unknown part: ${key}`);
   return t;
 };
+export const isPartType = (key: string) => PART_TYPES.some((p) => p.key === key);
+
+/** ボードの外に置き、リード線だけを挿す部品 */
+export const isOffBoard = (kind: Kind) => kind === 'battery' || kind === 'speaker' || kind === 'jack' || kind === 'coil';
 
 // 電気的特性。根拠と推測の区別は docs/parts.md に記載
 export const CELL_VOLTS = 1.5;
 export const CELL_OHMS = 0.3;
 /** 接合部が 20mA で 1.9V、直列抵抗 5Ω と合わせて 2.0V */
-export const LED_MODEL = { n: 2, is: 0.02 / Math.exp(1.9 / (2 * 0.025852)), seriesOhms: 5, ratedAmps: 0.02 };
+export const LED_MODEL = { n: 2, is: 0.02 / Math.exp(1.9 / (2 * 0.025852)), seriesOhms: 5, ratedAmps: 0.02, maxAmps: 0.03 };
 export const WIRE_OHMS: Record<'jumper' | 'clip' | 'tinwire', number> = { jumper: 0.05, clip: 0.1, tinwire: 0.01 };
+export const RESISTOR_WATTS = 0.25;
+export const BJT_MODEL = { is: 1e-14, bf: 200, br: 5 };
+export const BJT_MAX = { vce: 50, veb: 5, ic: 0.15, ib: 0.05, watts: 0.4 };
+/** フォトトランジスタの光電流 (A/lx) */
+export const PHOTO_AMPS_PER_LUX = 0.33e-6;
+export const PHOTO_MAX = { vce: 70, vec: 10, amps: 0.01 };
+export const AMP_MODEL = { minVolts: 4, maxVolts: 15, inputOhms: 50000, quietAmps: 0.004, outputOhms: 1 };
+export const SPEAKER_OHMS = 8;
