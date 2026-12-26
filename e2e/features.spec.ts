@@ -28,7 +28,7 @@ test('保存して再読み込みすると同じ回路に戻る', async ({ page 
 
 test('課題の判定と、失敗のヒント', async ({ page }) => {
   await open(page, TASK_FIXTURES.tact);
-  await page.getByRole('button', { name: '自由実験モード' }).click();
+  await page.getByRole('button', { name: '課題に挑戦' }).click();
   await page.getByLabel('課題を選ぶ').selectOption('2');
   await page.getByRole('button', { name: /判定する/ }).click();
   await expect(page.getByRole('alert')).toContainText('合格');

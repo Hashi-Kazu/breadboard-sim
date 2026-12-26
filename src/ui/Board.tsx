@@ -1,9 +1,9 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { colX, connectedHoles, HEIGHT, hole, HOLES, isInnerRail, nearestHole, PITCH, ROWS, TRAY, WIDTH } from '../board/holes';
 import type { Part } from '../board/model';
 import { DEFAULT_POSITION } from '../board/netlist';
 import { colorBands } from '../parts/colorCode';
-import { isOffBoard, LED_COLORS, ledColorOf, ledLabel, partType } from '../parts/catalog';
+import { isOffBoard, LED_COLORS, ledColorOf, partType } from '../parts/catalog';
 
 export type ProbeColor = 'red' | 'black' | 'ch1' | 'ch2';
 export const PROBE_COLORS: Record<ProbeColor, string> = { red: '#d62828', black: '#111111', ch1: '#e0a800', ch2: '#0aa5b5' };
@@ -17,12 +17,18 @@ interface Props {
   selectedHole: string | null;
   probes: Partial<Record<ProbeColor, string>>;
   brightness: Record<string, number>;
-  /** 部品に流れる電流(LEDの明るさ表示に使う) */
+  /** 部品に流れる電流(モーターの回る向きと速さに使う) */
   currents: Record<string, number>;
   /** 電流アニメーションを出すときの部品ごとの電流 */
   flow: Record<string, number> | null;
+  /** これから挿す足の穴。null は、そこには置けないことを表す */
+  preview: { at: string; legs: string[] | null } | null;
+  /** 部品や棒を置く穴を選んでいる途中 */
+  aiming: boolean;
+  onHover: (holeId: string | null) => void;
   onTapHole: (holeId: string) => void;
-  onTapPart: (partId: string) => void;
+  /** body は、足ではなく本体を押したとき true */
+  onTapPart: (partId: string, body: boolean) => void;
   onTapEmpty: () => void;
   onPress: (partId: string, on: boolean) => void;
   onMoveLeg: (partId: string, leg: number, to: string) => void;
@@ -67,11 +73,56 @@ export default function Board(props: Props) {
   const start = useRef<{ drag: Drag; x: number; y: number; cx: number; cy: number; moved: boolean; pressed?: string } | null>(null);
   const [ghost, setGhost] = useState<{ drag: Drag; x: number; y: number; dx: number; dy: number } | null>(null);
 
+  // キーボードで選んでいる穴
+  const [cursor, setCursor] = useState<string | null>(null);
+
+  const key = (e: ReactKeyboardEvent<SVGSVGElement>) => {
+    const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (direction) {
+      e.preventDefault();
+      const from = cursor ?? selectedHole ? hole((cursor ?? selectedHole)!) : null;
+      let best = from ? null : hole('a1');
+      let bestScore = Infinity;
+      if (from)
+        for (const h of HOLES) {
+          if (single && isInnerRail(h.id)) continue;
+          const along = (h.x - from.x) * direction[0] + (h.y - from.y) * direction[1];
+          const across = Math.abs((h.x - from.x) * direction[1]) + Math.abs((h.y - from.y) * direction[0]);
+          if (along > 0 && along + across * 4 < bestScore) {
+            best = h;
+            bestScore = along + across * 4;
+          }
+        }
+      if (!best) return;
+      setCursor(best.id);
+      props.onHover(best.id);
+      const box = svgRef.current!.parentElement!;
+      const x = best.x * props.zoom;
+      if (x < box.scrollLeft + 40 || x > box.scrollLeft + box.clientWidth - 40) box.scrollLeft = x - box.clientWidth / 2;
+    } else if ((e.key === 'Enter' || e.key === ' ') && cursor) {
+      e.preventDefault();
+      props.onTapHole(cursor);
+    }
+  };
+
+  /** 指では小さな足を正確に押せないので、近くの足をつかんだことにする */
+  const legNear = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (e.pointerType !== 'touch' || props.aiming) return null;
+    const p = svgPoint(svgRef.current!, e.clientX, e.clientY);
+    for (const part of parts) {
+      if (part.type === 'lm386') continue;
+      const i = part.legs.findIndex((l) => Math.hypot(hole(l).x - p.x, hole(l).y - p.y) < 10);
+      if (i >= 0) return `${part.id}:${i}`;
+    }
+    return null;
+  };
+
   const down = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
+    setCursor(null);
     const target = e.target as SVGElement;
     const probe = target.closest('[data-probe]')?.getAttribute('data-probe') as ProbeColor | undefined;
-    const leg = target.closest('[data-leg]')?.getAttribute('data-leg');
+    const leg = target.closest('[data-leg]')?.getAttribute('data-leg') ?? legNear(e);
     const part = target.closest('[data-part]')?.getAttribute('data-part');
     const drag: Drag = probe
       ? { kind: 'probe', probe }
@@ -119,10 +170,11 @@ export default function Board(props: Props) {
     const p = svgPoint(svgRef.current!, e.clientX, e.clientY);
     const near = nearestHole(p.x, p.y, PITCH, single);
     if (!s.moved) {
-      if (s.drag.kind === 'part') props.onTapPart(s.drag.id);
+      if (props.aiming && near) props.onTapHole(near.id); // 置く場所を選んでいる間は、部品に重なっていても穴を優先する
+      else if (s.drag.kind === 'part') props.onTapPart(s.drag.id, true);
       else if (s.drag.kind === 'leg') {
         const { id, leg } = s.drag;
-        props.onTapPart(id);
+        props.onTapPart(id, false);
         props.onTapHole(parts.find((q) => q.id === id)!.legs[leg]);
       } else if (near) props.onTapHole(near.id);
       else props.onTapEmpty();
@@ -169,7 +221,8 @@ export default function Board(props: Props) {
       const moving = ghost?.drag.kind === 'part' && ghost.drag.id === part.id;
       const x = slot.x + (moving ? ghost!.dx : 0);
       const y = slot.y + (moving ? ghost!.dy : 0);
-      const name = t.kind === 'battery' ? `単3×${t.value} ${t.value * 1.5}V` : t.kind === 'speaker' ? 'スピーカー8Ω' : t.kind === 'jack' ? 'ミニジャック' : 'コイル';
+      const name = t.kind === 'battery' ? `単3×${t.value} ${t.value * 1.5}V` : t.kind === 'speaker' ? 'スピーカー8Ω' : t.kind === 'jack' ? 'ミニジャック' : t.kind === 'motor' ? 'モーター' : 'コイル';
+      const current = props.currents[part.id] ?? 0;
       const lead = (p: Point, dy: number) => `M${x + 108} ${y + dy} C ${x + 140} ${y + dy}, ${p.x - 30} ${p.y}, ${p.x} ${p.y}`;
       return (
         <>
@@ -181,7 +234,19 @@ export default function Board(props: Props) {
             </>
           )}
           <rect x={x} y={y} width={108} height={46} rx={6} className="battery" />
-          <text x={x + 50} y={y + 27} textAnchor="middle" className="battery-text">{name}</text>
+          {t.kind === 'motor' && (
+            <g data-testid="motor" transform={`translate(${x + 22} ${y + 23})`} pointerEvents="none">
+              <circle r={18} fill="#cfd5dc" stroke="#6c737b" />
+              <g
+                className={Math.abs(current) > 0.05 ? 'spin' : ''}
+                style={{ animationDuration: `${Math.min(3, 0.25 / Math.max(Math.abs(current), 0.05))}s`, animationDirection: current > 0 ? 'normal' : 'reverse' }}
+              >
+                {[0, 120, 240].map((deg) => <path key={deg} d="M 0 0 C 4 -5 8 -14 0 -16 C -4 -13 -3 -6 0 0 Z" transform={`rotate(${deg})`} fill="#d9480f" />)}
+              </g>
+              <circle r={3} fill="#333" />
+            </g>
+          )}
+          <text x={x + (t.kind === 'motor' ? 67 : 50)} y={y + 27} textAnchor="middle" className="battery-text">{name}</text>
           <text x={x + 101} y={y + 17} textAnchor="middle" className="battery-text">{t.pins[0] === '＋' ? '＋' : '1'}</text>
           <text x={x + 101} y={y + 39} textAnchor="middle" className="battery-text">{t.pins[0] === '＋' ? '−' : '2'}</text>
           <title>{`${t.label}(上の線が「${t.pins[0]}」、下の線が「${t.pins[1]}」)`}</title>
@@ -232,7 +297,6 @@ export default function Board(props: Props) {
             <line x1={b.x} y1={b.y} x2={top.x} y2={top.y} className="metal" />
             <circle cx={top.x} cy={top.y} r={11 + 30 * level ** 3} fill={color.saturation < 50 ? '#ffd21f' : paint(55)} opacity={level > 0 ? 0.15 + 0.4 * level ** 2 : 0} pointerEvents="none" />
             <path d={`M ${rim(0.7)} A 11 11 0 1 1 ${rim(-0.7)} Z`} fill={part.damaged ? '#222' : level > 0.02 ? paint((color.saturation < 50 ? 72 : 24) + level ** 2 * (color.saturation < 50 ? 25 : 44)) : off} stroke="#3a3f46" />
-            {level > 0 && <text x={top.x} y={top.y - 16} textAnchor="middle" className="led-level halo" pointerEvents="none">{ledLabel(props.currents[part.id] ?? 0)}</text>}
             <text {...mark(a, b)} textAnchor="middle" className="polarity halo">＋</text>
             <text {...mark(b, a)} textAnchor="middle" className="polarity minus halo">−</text>
             {part.damaged && <text x={top.x} y={top.y + 7} textAnchor="middle" className="broken">✕</text>}
@@ -377,7 +441,12 @@ export default function Board(props: Props) {
     <svg
       ref={svgRef}
       data-testid="board"
-      className="board"
+      className={props.aiming ? 'board aiming' : 'board'}
+      tabIndex={0}
+      role="application"
+      aria-label={`ブレッドボード。部品${parts.length}個。矢印キーで穴を選び、Enterで決定`}
+      onKeyDown={key}
+      onBlur={() => setCursor(null)}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       width={WIDTH * props.zoom}
       height={HEIGHT * props.zoom}
@@ -411,6 +480,11 @@ export default function Board(props: Props) {
         <rect key={h.id} data-hole={h.id} x={h.x - 3} y={h.y - 3} width={6} height={6} rx={1.5} className={highlighted.has(h.id) ? 'hole lit' : 'hole'} />
       ))}
 
+      {props.preview && (props.preview.legs ?? [props.preview.at]).map((id) => (
+        <circle key={id} cx={hole(id).x} cy={hole(id).y} r={7} className={props.preview!.legs ? 'preview' : 'preview blocked'} />
+      ))}
+      {cursor && <rect x={hole(cursor).x - 8} y={hole(cursor).y - 8} width={16} height={16} rx={3} className="cursor" />}
+
       {parts.map((part, index) => (
         <g key={part.id} data-part={part.id} data-type={part.type} className={`part${part.id === selectedPart ? ' selected' : ''}`}>
           {draw(part, index)}
@@ -419,7 +493,7 @@ export default function Board(props: Props) {
 
       {/* 足は本体に隠れてつかめなくならないよう、最後にまとめて描く。ICの足は本体ごと動かす */}
       {parts.map((part) => (
-        <g key={part.id} data-legs-of={part.type}>
+        <g key={part.id} data-legs-of={part.type} className={part.id === selectedPart ? 'selected' : undefined}>
           {part.legs.map((_, i) => {
             const p = legPoint(part, i);
             const ic = part.type === 'lm386';

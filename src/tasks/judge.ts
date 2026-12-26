@@ -34,7 +34,7 @@ export const TASKS: Task[] = Object.keys(files).sort().map((k) => files[k]);
 
 const LIT_AMPS = 0.0005;
 const BLINK_AMPS = 0.002;
-const SERIOUS = ['short', 'led-overcurrent', 'resistor-power', 'cap-reverse', 'cap-overvoltage', 'bjt-rating', 'ic-reversed', 'ic-undervoltage'];
+const SERIOUS = ['short', 'motor-overcurrent', 'led-overcurrent', 'resistor-power', 'cap-reverse', 'cap-overvoltage', 'bjt-rating', 'ic-reversed', 'ic-undervoltage'];
 const WIRES: Kind[] = ['jumper', 'clip', 'tinwire'];
 
 /** 線でつながった場所を1つにまとめる */

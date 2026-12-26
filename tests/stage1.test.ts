@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { connectedHoles, HOLES } from '../src/board/holes';
 import { addPart, commit, emptyBoard, initHistory, moveLeg, movePart, redo, remaining, rotatePart, undo, type BoardState, type Part } from '../src/board/model';
 import { solveBoard } from '../src/board/netlist';
-import { ledBrightness, ledLabel } from '../src/parts/catalog';
+import { ledBrightness } from '../src/parts/catalog';
 import { colorBands } from '../src/parts/colorCode';
 import { parse, serialize } from '../src/store/save';
 import { solveDC } from '../src/sim/solver';
@@ -65,8 +65,10 @@ describe('直流解析', () => {
     expect(addPart(emptyBoard(), 'led-red', 'c10')!.parts[0].legs).toEqual(['c11', 'c10']);
   });
 
-  it('明るさの表示は、抵抗の違いで段階が変わる', () => {
-    expect([0, 9e-6, 5.7e-3, 10.7e-3, 19.3e-3, 24e-3].map(ledLabel)).toEqual(['', 'うっすら', '暗い 6mA', 'ふつう 11mA', '明るい 19mA', '明るすぎ 24mA']);
+  it('モーターは1.5Vで約450mA流れる(電池の内部抵抗の分だけ500mAより少ない)', () => {
+    const i = solved([p('bat', 'bat1', 'T+1', 'T-1'), p('m', 'motor', 'T+3', 'T-3')]).current('m');
+    expect(i).toBeGreaterThan(0.44);
+    expect(i).toBeLessThan(0.47);
   });
 
   it('LEDを逆向きにすると電流が流れない (1µA未満)', () => {

@@ -2,7 +2,7 @@ export type Kind =
   | 'battery' | 'resistor' | 'led' | 'jumper' | 'clip' | 'tinwire'
   | 'tact' | 'slide' | 'pot' | 'ecap' | 'ccap'
   | 'npn' | 'pnp' | 'photo'
-  | 'ic386' | 'speaker' | 'jack' | 'coil';
+  | 'ic386' | 'speaker' | 'jack' | 'coil' | 'motor';
 
 export interface PartType {
   key: string;
@@ -80,6 +80,7 @@ export const PART_TYPES: PartType[] = [
   simple('njl7502l', 'photo', 'フォトトランジスタ NJL7502L', 1, two(1), ['C', 'E']),
   simple('lm386', 'ic386', 'IC LM386', 1, [0, 1, 2, 3], ['1 GAIN', '2 −IN', '3 ＋IN', '4 GND', '5 OUT', '6 Vs', '7 BYPASS', '8 GAIN']),
   simple('speaker', 'speaker', 'スピーカー 8Ω', 1, two(1), ['＋', '−']),
+  simple('motor', 'motor', 'モーター 1.5V 500mA', 1, two(1), ['1', '2']),
   simple('jack', 'jack', 'モノラルミニジャック', 1, two(1), ['信号', 'GND']),
   simple('coil', 'coil', 'コイル(エナメル線+芯)', 1, two(1), ['1', '2']),
   simple('jumper', 'jumper', 'ジャンパーワイヤー', 11, two(5), ['1', '2']),
@@ -95,7 +96,7 @@ export const partType = (key: string): PartType => {
 export const isPartType = (key: string) => PART_TYPES.some((p) => p.key === key);
 
 /** ボードの外に置き、リード線だけを挿す部品 */
-export const isOffBoard = (kind: Kind) => kind === 'battery' || kind === 'speaker' || kind === 'jack' || kind === 'coil';
+export const isOffBoard = (kind: Kind) => kind === 'battery' || kind === 'speaker' || kind === 'jack' || kind === 'coil' || kind === 'motor';
 
 // 電気的特性。根拠と推測の区別は docs/parts.md に記載
 export const CELL_VOLTS = 1.5;
@@ -110,6 +111,9 @@ export const ledColorOf = (type: string, chosen?: LedColor): LedColor => {
 };
 export const WIRE_OHMS: Record<'jumper' | 'clip' | 'tinwire', number> = { jumper: 0.05, clip: 0.1, tinwire: 0.01 };
 export const RESISTOR_WATTS = 0.25;
+/** 1.5Vで500mA。回転による逆起電力は扱わず、抵抗として計算する */
+export const MOTOR_OHMS = 3;
+export const MOTOR_MAX_AMPS = 1;
 export const BJT_MODEL = { is: 1e-14, bf: 200, br: 5 };
 export const BJT_MAX = { vce: 50, veb: 5, ic: 0.15, ib: 0.05, watts: 0.4 };
 /** フォトトランジスタの光電流 (A/lx) */
@@ -125,13 +129,4 @@ export const SPEAKER_OHMS = 8;
 export function ledBrightness(amps: number): number {
   if (amps < 2e-6) return 0;
   return Math.min(1, Math.max(0.2, Math.sqrt(amps / LED_MODEL.ratedAmps)));
-}
-
-/** 光っているLEDの上に出す表示。明るさの段階と電流値で、抵抗による違いを比べられる */
-export function ledLabel(amps: number): string {
-  if (ledBrightness(amps) === 0) return '';
-  const mA = amps * 1000;
-  if (mA < 1) return 'うっすら';
-  const word = mA < 8 ? '暗い' : mA < 15 ? 'ふつう' : mA <= 22 ? '明るい' : '明るすぎ';
-  return `${word} ${mA.toFixed(0)}mA`;
 }

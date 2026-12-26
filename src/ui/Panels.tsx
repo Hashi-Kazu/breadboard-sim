@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Part, Settings } from '../board/model';
 import { DEFAULT_LUX, DEFAULT_POSITION } from '../board/netlist';
 import { coilValues, DEFAULT_COIL, WIRE_METERS } from '../parts/coil';
@@ -10,14 +10,14 @@ import { judgeStep, TASKS, type Judgement, type Task } from '../tasks/judge';
 /** 実物のLEDの足の見分け方 */
 function LedGuide() {
   return (
-    <svg viewBox="0 0 260 110" width={260} height={110} role="img" aria-label="LEDの足の見分け方: 長い足がアノード(プラス)、短い足がカソード(マイナス)">
-      <line x1={112} y1={52} x2={112} y2={84} stroke="#b8bec6" strokeWidth={4} />
-      <line x1={148} y1={52} x2={148} y2={106} stroke="#b8bec6" strokeWidth={4} />
+    <svg viewBox="0 0 260 110" width={230} height={97} role="img" aria-label="LEDの足の見分け方: 長い足がアノード(プラス)、短い足がカソード(マイナス)">
+      <line x1={112} y1={52} x2={112} y2={84} stroke="#8d949c" strokeWidth={4} />
+      <line x1={148} y1={52} x2={148} y2={106} stroke="#8d949c" strokeWidth={4} />
       <path d="M 104 56 L 104 30 A 26 26 0 0 1 156 30 L 156 56 Z" fill="#d62828" />
-      <text x={102} y={72} textAnchor="end" fill="#8fb4ff" fontSize={13}>K カソード(−)</text>
-      <text x={102} y={88} textAnchor="end" fill="#8fb4ff" fontSize={13}>短い足・平らな側</text>
-      <text x={156} y={90} fill="#ff8a8a" fontSize={13}>A アノード(＋)</text>
-      <text x={156} y={106} fill="#ff8a8a" fontSize={13}>長い足</text>
+      <text x={102} y={72} textAnchor="end" fill="#1d4ed8" fontSize={13}>K カソード(−)</text>
+      <text x={102} y={88} textAnchor="end" fill="#1d4ed8" fontSize={13}>短い足・平らな側</text>
+      <text x={156} y={90} fill="#b00020" fontSize={13}>A アノード(＋)</text>
+      <text x={156} y={106} fill="#b00020" fontSize={13}>長い足</text>
     </svg>
   );
 }
@@ -78,72 +78,97 @@ export function Inspector({ part, amps, onChange, onReplace }: {
           </p>
         </>
       )}
-      {amps !== undefined && ['resistor', 'led', 'speaker', 'coil'].includes(t.kind) && <p>流れている電流: 約{(Math.abs(amps) * 1000).toFixed(2)} mA</p>}
+      {amps !== undefined && ['resistor', 'led', 'speaker', 'coil', 'motor'].includes(t.kind) && <p>流れている電流: 約{(Math.abs(amps) * 1000).toFixed(2)} mA</p>}
+      {t.kind === 'motor' && amps !== undefined && <p>{Math.abs(amps) <= 0.05 ? '止まっています' : amps > 0 ? '右回りに回転中' : '左回りに回転中'}</p>}
     </section>
   );
 }
 
-/** 失敗の解説。答えはすぐに見せず、ヒントを1つずつ出す */
-export function FaultPanel({ faults, parts, onSelect }: { faults: Fault[]; parts: Part[]; onSelect: (id: string) => void }) {
+/** 失敗の解説。答えはすぐに見せず、ヒントを1つずつ出す。同じ種類の失敗は1つにまとめる */
+export function FaultPanel({ faults, parts, working, onSelect, onReplaceAll }: {
+  faults: Fault[];
+  parts: Part[];
+  /** ほかの部分には電流が流れて動いている */
+  working: boolean;
+  onSelect: (id: string) => void;
+  onReplaceAll: () => void;
+}) {
   const [level, setLevel] = useState<Record<string, number>>({});
-  if (!faults.length) return null;
+  const codes = [...new Set(faults.map((f) => f.code))];
+  const damaged = parts.filter((p) => p.damaged);
+  if (!codes.length && !damaged.length) return null;
   return (
-    <section className="panel faults" aria-label="失敗の解説">
-      {faults.map((f) => {
-        const key = `${f.code}:${f.partId}`;
-        const shown = level[key] ?? 0;
-        const part = parts.find((p) => p.id === f.partId);
+    <section className="faults" aria-label="失敗の解説">
+      {codes.map((code) => {
+        const same = faults.filter((f) => f.code === code);
+        const shown = level[code] ?? 0;
+        // 使っていない部分があるだけなら、失敗ではなくお知らせとして小さく出す
+        const quiet = code === 'open' && working;
         return (
-          <div key={key} data-fault={f.code} className="fault">
-            <strong>⚠ {f.what}</strong>
-            {part && <button onClick={() => onSelect(part.id)}>{partType(part.type).label}を見る</button>}
-            {shown >= 1 && <p>なぜ: {f.why}</p>}
-            {shown >= 2 && <p>直し方: {f.fix}</p>}
-            {shown < 2 && <button onClick={() => setLevel({ ...level, [key]: shown + 1 })}>ヒント{shown + 1}を見る</button>}
+          <div key={code} data-fault={code} className={quiet ? 'fault quiet' : 'fault'}>
+            <strong>{quiet ? '使われていない部品があります' : same[0].what}</strong>
+            {same.map((f) => {
+              const part = parts.find((p) => p.id === f.partId);
+              return part && <button key={f.partId} onClick={() => onSelect(part.id)}>{partType(part.type).label}を見る</button>;
+            })}
+            {shown < 2 && <button onClick={() => setLevel({ ...level, [code]: shown + 1 })}>ヒント{shown + 1}を見る</button>}
+            {shown >= 1 && <p>なぜ: {same[0].why}</p>}
+            {shown >= 2 && <p>直し方: {same[0].fix}</p>}
           </div>
         );
       })}
+      {damaged.length > 0 && (
+        <div className="fault">
+          <strong>壊れた部品が{damaged.length}個あります</strong>
+          <button onClick={onReplaceAll}>すべて新品に交換</button>
+        </div>
+      )}
     </section>
   );
 }
 
-export function TaskPanel({ parts, done, onPassed, onClear }: {
+export function TaskPanel({ parts, index, onIndex, done, onPassed, onClear }: {
   parts: Part[];
+  index: number;
+  onIndex: (index: number) => void;
   /** 合格した「課題id:段階」 */
   done: string[];
   onPassed: (key: string) => void;
   onClear: () => void;
 }) {
-  const [index, setIndex] = useState(0);
   const [hints, setHints] = useState(0);
   const [result, setResult] = useState<Judgement | null>(null);
   const task: Task = TASKS[index];
   const passed = (t: Task, step: number) => done.includes(`${t.id}:${step}`);
   const complete = (t: Task) => t.steps.every((_, i) => passed(t, i));
   const next = Math.max(0, task.steps.findIndex((_, i) => !passed(task, i)));
+  const go = (to: number) => {
+    onIndex(to);
+    setHints(0);
+    setResult(null);
+  };
+  // 回路を変えたら、前の判定は消す
+  useEffect(() => setResult(null), [parts]);
 
   return (
-    <section className="panel" aria-label="課題">
+    <section className="panel task" aria-label="課題">
       <select
         aria-label="課題を選ぶ"
         value={index}
-        onChange={(e) => {
-          setIndex(Number(e.target.value));
-          setHints(0);
-          setResult(null);
-        }}
+        onChange={(e) => go(Number(e.target.value))}
       >
         {TASKS.map((t, i) => (
           <option key={t.id} value={i}>{complete(t) ? '✔ ' : ''}{i + 1}. {t.title}</option>
         ))}
       </select>
-      <button onClick={onClear}>盤面を片付ける</button>
-      <p>{task.goal}</p>
+      <span className="muted">合格 {TASKS.filter(complete).length} / {TASKS.length}</span>
+      <button onClick={onClear} disabled={!parts.length}>盤面を片付ける</button>
+      <p className="goal">{task.goal}</p>
       <details>
         <summary>回路図</summary>
         <pre>{task.schematic.join('\n')}</pre>
       </details>
-      <p>使う部品: {Object.entries(task.parts).map(([key, n]) => `${partType(key).label}×${n}`).join('、')}(線は自由)</p>
+      <p className="parts">使う部品: {Object.entries(task.parts).map(([key, n]) => `${partType(key).label}×${n}`).join('、')}(線は自由)</p>
       {task.hints.slice(0, hints).map((h, i) => <p key={h}>ヒント{i + 1}: {h}</p>)}
       {hints < task.hints.length && <button onClick={() => setHints(hints + 1)}>ヒントを見る</button>}
       <div>
@@ -155,13 +180,14 @@ export function TaskPanel({ parts, done, onPassed, onClear }: {
               setResult(j);
               if (j.pass) onPassed(`${task.id}:${i}`);
             }}
-            className={i === next ? 'armed' : ''}
+            className={i === next ? 'primary' : ''}
           >
             {passed(task, i) ? '✔ ' : ''}判定する{task.steps.length > 1 ? `: ${step.label}` : ''}
           </button>
         ))}
       </div>
       {result && <p role="alert" className={result.pass ? 'pass' : 'error'}>{result.pass ? '○ ' : '× '}{result.message}</p>}
+      {result?.pass && complete(task) && index < TASKS.length - 1 && <button className="primary" onClick={() => go(index + 1)}>次の課題へ</button>}
     </section>
   );
 }
@@ -171,6 +197,8 @@ export function JackPanel({ onInput }: { onInput: (input: SignalInput) => void }
   const [freq, setFreq] = useState(440);
   const [volts, setVolts] = useState(0.05);
   const [file, setFile] = useState<{ samples: Float32Array; rate: number; name: string } | null>(null);
+  // ジャックを外したら、入れていた音も止める
+  useEffect(() => () => onInput({ kind: 'off', freq: 440, volts: 0 }), [onInput]);
   const send = (k: SignalInput['kind'], f: number, v: number, data = file) => {
     setKind(k);
     setFreq(f);

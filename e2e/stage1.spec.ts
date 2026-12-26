@@ -68,6 +68,15 @@ test('パレットからドラッグして置き、削除と元に戻すがで�
 test.describe('スマホのタッチ操作', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test('部品を選んでも、盤面の位置がずれない', async ({ page }) => {
+    await page.goto('/');
+    const before = await center(page, 'c3');
+    for (const key of ['r51', 'led-red', 'jumper']) {
+      await page.getByTestId(`palette-${key}`).tap();
+      expect((await center(page, 'c3')).y).toBe(before.y);
+    }
+  });
+
   test('タップで置いて、指のドラッグで足を移動できる', async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('palette-r51').tap();

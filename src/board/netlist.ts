@@ -1,6 +1,6 @@
 // 配置された部品を回路(ネットリスト)に変換する
 import {
-  AMP_MODEL, BJT_MODEL, CELL_OHMS, CELL_VOLTS, LED_MODEL, ledColorOf, ledSaturation, partType, PHOTO_AMPS_PER_LUX, SPEAKER_OHMS, WIRE_OHMS,
+  AMP_MODEL, BJT_MODEL, CELL_OHMS, CELL_VOLTS, LED_MODEL, MOTOR_OHMS, ledColorOf, ledSaturation, partType, PHOTO_AMPS_PER_LUX, SPEAKER_OHMS, WIRE_OHMS,
 } from '../parts/catalog';
 import { coilValues, DEFAULT_COIL } from '../parts/coil';
 import { solveDC, type Circuit, type Element, type Solution } from '../sim/solver';
@@ -61,6 +61,7 @@ export function toElements(parts: Part[], power: boolean, options: NetOptions = 
         break;
       case 'photo': out.push({ type: 'photo', id, c: a, e: b, amps: (p.settings?.lux ?? DEFAULT_LUX) * PHOTO_AMPS_PER_LUX }); break;
       case 'speaker': r(id, a, b, SPEAKER_OHMS); break;
+      case 'motor': r(id, a, b, MOTOR_OHMS); break;
       case 'jack':
         out.push({ type: 'vsource', id, plus: `${id}:sig`, minus: b, volts: options.signal ?? 0 });
         r(`${id}:ro`, `${id}:sig`, a, 100);

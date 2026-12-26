@@ -1,7 +1,7 @@
 {
   "name": "breadboard-sim",
   "version": "1.0.0",
-  "description": "",
+  "description": "ブラウザで動くブレッドボード学習シミュレーター",
   "scripts": {
     "test": "vitest run",
     "dev": "vite",

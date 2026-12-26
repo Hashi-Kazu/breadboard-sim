@@ -1,11 +1,11 @@
 // 失敗の検出と、初心者向けの段階的な解説
 import { netsOf } from '../board/netlist';
 import type { Part } from '../board/model';
-import { AMP_MODEL, BJT_MAX, isOffBoard, LED_MODEL, partType, PHOTO_MAX, RESISTOR_WATTS } from '../parts/catalog';
+import { AMP_MODEL, BJT_MAX, isOffBoard, LED_MODEL, MOTOR_MAX_AMPS, partType, PHOTO_MAX, RESISTOR_WATTS } from '../parts/catalog';
 
 export type FaultCode =
   | 'short' | 'led-reverse' | 'led-overcurrent' | 'resistor-power' | 'cap-reverse' | 'cap-overvoltage'
-  | 'bjt-pins' | 'bjt-rating' | 'ic-reversed' | 'ic-undervoltage' | 'same-row' | 'open';
+  | 'motor-overcurrent' | 'bjt-pins' | 'bjt-rating' | 'ic-reversed' | 'ic-undervoltage' | 'same-row' | 'open';
 
 export interface Fault {
   code: FaultCode;
@@ -22,6 +22,7 @@ const TEXT: Record<FaultCode, [string, string, string]> = {
   short: ['電源がショートしています', '電池の＋と−が、抵抗などをほとんど通らずにつながっています。大きな電流が流れ、電池や線が熱くなります。', '電源を切り、＋レールと−レールを直接つないでいる線や、同じ列に挿した線がないか確認してください。'],
   'led-reverse': ['LEDが逆向きです', 'LEDは＋(アノード、長い足)から−(カソード、短い足)の向きにしか電流が流れません。', 'LEDの足を入れ替えて、「＋」の印がある足を電池の＋側にしてください。'],
   'led-overcurrent': ['LEDに電流が流れすぎています', 'LEDは自分で電流を制限できません。直列の抵抗がないか、小さすぎます。定格は20mAです。', 'LEDと直列に抵抗を入れてください。3Vなら51Ω、4.5Vなら160Ω以上が目安です。'],
+  'motor-overcurrent': ['モーターに電流が流れすぎています', 'このモーターは1.5V用です。電圧が高いと大きな電流が流れ、モーターや電池が熱くなります。', '電池を単3×1本(1.5V)にするか、本数を減らしてください。'],
   'resistor-power': ['抵抗が定格の1/4Wを超えています', '抵抗にかかる電圧が大きく、消費電力(電圧×電流)が0.25Wを超えて発熱しています。', '抵抗値を大きくするか、抵抗を電源に直接つながないようにしてください。'],
   'cap-reverse': ['電解コンデンサが逆向きです', '電解コンデンサには極性があります。逆向きに電圧をかけると内部が壊れ、破裂することもあります。', '「−」の帯がある足を、電圧の低い側(−側)につないでください。'],
   'cap-overvoltage': ['コンデンサの耐圧を超えています', '表示の耐圧より高い電圧がかかると、内部の絶縁が壊れます。', '電源電圧を下げるか、耐圧の高いコンデンサを使ってください。'],
@@ -88,7 +89,13 @@ export class FaultMonitor {
       const v = netsOf(p).map((n) => probe.voltageAt(n));
       const i = Math.abs(probe.currentOf(p.id));
       switch (t.kind) {
-        case 'battery': this.strain('short', p.id, i > 1, dt, false); break;
+        case 'battery': {
+          // モーターが大きな電流を使っているときは、ショートではなくモーター側で知らせる
+          const motor = parts.some((m) => partType(m.type).kind === 'motor' && Math.abs(probe.currentOf(m.id)) > i * 0.8);
+          this.strain('short', p.id, i > 1 && !motor, dt, false);
+          break;
+        }
+        case 'motor': this.strain('motor-overcurrent', p.id, i > MOTOR_MAX_AMPS, dt, false); break;
         case 'led':
           if (v[1] - v[0] > 1) this.report('led-reverse', p.id);
           this.strain('led-overcurrent', p.id, probe.currentOf(p.id) > LED_MODEL.maxAmps, dt);
@@ -142,7 +149,7 @@ export class FaultMonitor {
   }
 }
 
-const TWO_TERMINAL = ['resistor', 'led', 'ecap', 'ccap', 'photo', 'speaker', 'coil'];
+const TWO_TERMINAL = ['resistor', 'led', 'ecap', 'ccap', 'photo', 'speaker', 'coil', 'motor'];
 
 export function wiringFaults(parts: Part[], power: boolean): Fault[] {
   const out: Fault[] = [];
