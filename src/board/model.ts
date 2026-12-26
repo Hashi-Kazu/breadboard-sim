@@ -1,5 +1,5 @@
 // ボード上の部品の配置・移動・回転・削除と、元に戻す/やり直し
-import { isOffBoard, partType } from '../parts/catalog';
+import { isOffBoard, LED_COLORS, partType, type LedColor } from '../parts/catalog';
 import type { CoilShape } from '../parts/coil';
 import { COLS, HOLES, hole, isHole, isInnerRail, nearestHole, PITCH, RAIL_HOLES, ROWS } from './holes';
 
@@ -11,6 +11,8 @@ export interface Settings {
   /** 明るさ (lx) */
   lux?: number;
   coil?: CoilShape;
+  /** 透明LEDの光る色 */
+  color?: LedColor;
 }
 
 export interface Part {
@@ -97,7 +99,14 @@ export function addPart(state: BoardState, typeKey: string, at: string): BoardSt
   // 1列のボードでは、電源などの2本の線は上の＋と下の−に挿す
   if (single && legs && isOffBoard(partType(typeKey).kind) && /^(T\+|B-)/.test(at)) legs = [`T+${at.slice(2)}`, `B-${at.slice(2)}`];
   if (!legs || (single && legs.some(isInnerRail)) || !legsFree(state.parts, legs)) return null;
-  return { ...state, parts: [...state.parts, { id: newId(state.parts), type: typeKey, legs }] };
+  // LEDは、左がK(−)、右がA(＋)の向きで置く(legs は [A, K] の順)
+  if (partType(typeKey).kind === 'led') legs = [...legs].reverse();
+  const part: Part = { id: newId(state.parts), type: typeKey, legs };
+  if (typeKey === 'led-clear') {
+    const colors = Object.keys(LED_COLORS) as LedColor[];
+    part.settings = { color: colors[Math.floor(Math.random() * colors.length)] };
+  }
+  return { ...state, parts: [...state.parts, part] };
 }
 
 export const updatePart = (state: BoardState, id: string, change: Partial<Part>): BoardState => ({

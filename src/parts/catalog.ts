@@ -34,14 +34,35 @@ const simple = (key: string, kind: Kind, label: string, quantity: number, layout
   key, kind, label, value: 0, quantity, layout, pins,
 });
 
+/** LEDの色ごとの特性。volts は 20mA のときの順方向電圧 */
+export const LED_COLORS = {
+  red: { name: '赤', volts: 2.0, hue: 0, saturation: 100 },
+  yg: { name: '黄緑', volts: 2.0, hue: 82, saturation: 100 },
+  green: { name: '緑', volts: 3.5, hue: 145, saturation: 100 },
+  blue: { name: '青', volts: 3.5, hue: 220, saturation: 100 },
+  white: { name: '白', volts: 3.5, hue: 50, saturation: 15 },
+};
+export type LedColor = keyof typeof LED_COLORS;
+export const isLedColor = (v: unknown): v is LedColor => typeof v === 'string' && Object.hasOwn(LED_COLORS, v);
+
+const led = (key: string, label: string, quantity: number): PartType =>
+  simple(key, 'led', label, quantity, two(1), ['アノード(＋・長い足)', 'カソード(−・短い足)']);
+
 export const PART_TYPES: PartType[] = [
   battery(1),
   battery(2),
   battery(3),
-  simple('led-red', 'led', '赤色LED', 2, two(1), ['アノード(＋・長い足)', 'カソード(−・短い足)']),
+  led('led-red', '赤色LED', 2),
+  led('led-yg', '黄緑色LED', 1),
+  led('led-green', '緑色LED', 1),
+  led('led-blue', '青色LED', 1),
+  led('led-white', '白色LED', 1),
+  led('led-clear', '透明LED(色はひみつ)', 3),
   resistor(10, 1, '抵抗 10Ω'),
   resistor(51, 2, '抵抗 51Ω'),
   resistor(75, 2, '抵抗 75Ω'),
+  resistor(100, 1, '抵抗 100Ω'),
+  resistor(200, 1, '抵抗 200Ω'),
   resistor(1000, 2, '抵抗 1kΩ'),
   resistor(10000, 2, '抵抗 10kΩ'),
   resistor(100000, 1, '抵抗 100kΩ'),
@@ -79,8 +100,14 @@ export const isOffBoard = (kind: Kind) => kind === 'battery' || kind === 'speake
 // 電気的特性。根拠と推測の区別は docs/parts.md に記載
 export const CELL_VOLTS = 1.5;
 export const CELL_OHMS = 0.3;
-/** 接合部が 20mA で 1.9V、直列抵抗 5Ω と合わせて 2.0V */
-export const LED_MODEL = { n: 2, is: 0.02 / Math.exp(1.9 / (2 * 0.025852)), seriesOhms: 5, ratedAmps: 0.02, maxAmps: 0.03 };
+export const LED_MODEL = { n: 2, seriesOhms: 5, ratedAmps: 0.02, maxAmps: 0.03 };
+/** 直列抵抗 5Ω の分(20mAで0.1V)を引いた電圧が、20mA で接合部にかかる */
+export const ledSaturation = (color: LedColor) => 0.02 / Math.exp((LED_COLORS[color].volts - 0.1) / (LED_MODEL.n * 0.025852));
+/** 透明LEDは置いたときに色が決まる。ほかは部品の種類で決まる */
+export const ledColorOf = (type: string, chosen?: LedColor): LedColor => {
+  const fixed = type.slice('led-'.length);
+  return isLedColor(fixed) ? fixed : (chosen ?? 'red');
+};
 export const WIRE_OHMS: Record<'jumper' | 'clip' | 'tinwire', number> = { jumper: 0.05, clip: 0.1, tinwire: 0.01 };
 export const RESISTOR_WATTS = 0.25;
 export const BJT_MODEL = { is: 1e-14, bf: 200, br: 5 };

@@ -1,6 +1,6 @@
 // 配置された部品を回路(ネットリスト)に変換する
 import {
-  AMP_MODEL, BJT_MODEL, CELL_OHMS, CELL_VOLTS, LED_MODEL, partType, PHOTO_AMPS_PER_LUX, SPEAKER_OHMS, WIRE_OHMS,
+  AMP_MODEL, BJT_MODEL, CELL_OHMS, CELL_VOLTS, LED_MODEL, ledColorOf, ledSaturation, partType, PHOTO_AMPS_PER_LUX, SPEAKER_OHMS, WIRE_OHMS,
 } from '../parts/catalog';
 import { coilValues, DEFAULT_COIL } from '../parts/coil';
 import { solveDC, type Circuit, type Element, type Solution } from '../sim/solver';
@@ -38,7 +38,7 @@ export function toElements(parts: Part[], power: boolean, options: NetOptions = 
       case 'tinwire': r(id, a, b, WIRE_OHMS[t.kind]); break;
       case 'led':
         r(`${id}:rs`, a, `${id}:j`, LED_MODEL.seriesOhms);
-        out.push({ type: 'diode', id, a: `${id}:j`, k: b, is: LED_MODEL.is, n: LED_MODEL.n });
+        out.push({ type: 'diode', id, a: `${id}:j`, k: b, is: ledSaturation(ledColorOf(p.type, p.settings?.color)), n: LED_MODEL.n });
         break;
       case 'battery':
         if (!power) break; // 電源OFF = 電池が回路から切り離される

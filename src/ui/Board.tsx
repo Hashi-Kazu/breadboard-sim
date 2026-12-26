@@ -3,7 +3,7 @@ import { colX, connectedHoles, HEIGHT, hole, HOLES, isInnerRail, nearestHole, PI
 import type { Part } from '../board/model';
 import { DEFAULT_POSITION } from '../board/netlist';
 import { colorBands } from '../parts/colorCode';
-import { isOffBoard, partType } from '../parts/catalog';
+import { isOffBoard, LED_COLORS, ledColorOf, partType } from '../parts/catalog';
 
 export type ProbeColor = 'red' | 'black' | 'ch1' | 'ch2';
 export const PROBE_COLORS: Record<ProbeColor, string> = { red: '#d62828', black: '#111111', ch1: '#e0a800', ch2: '#0aa5b5' };
@@ -36,7 +36,7 @@ type Drag =
 
 type Point = { x: number; y: number };
 
-const WIRE_COLORS = ['#e76f51', '#2a9d8f', '#457b9d', '#8a5cf6', '#f4a261', '#3a5a40'];
+const CLIP_COLORS = ['#e76f51', '#2a9d8f', '#457b9d', '#8a5cf6', '#f4a261', '#3a5a40'];
 
 export function svgPoint(svg: SVGSVGElement, clientX: number, clientY: number) {
   const p = new DOMPoint(clientX, clientY).matrixTransform(svg.getScreenCTM()!.inverse());
@@ -207,6 +207,10 @@ export default function Board(props: Props) {
       }
       case 'led': {
         const level = part.damaged ? 0 : (props.brightness[part.id] ?? 0);
+        const color = LED_COLORS[ledColorOf(part.type, part.settings?.color)];
+        const paint = (light: number) => `hsl(${color.hue} ${color.saturation}% ${light}%)`;
+        // 透明LEDは、光るまで色が分からない
+        const off = part.type === 'led-clear' ? '#dfe6ea' : paint(color.saturation < 50 ? 78 : 28);
         // 足の左右を入れ替えても、本体は上側に描く
         const side = ny > 0 ? -1 : 1;
         const top = { x: mx + side * nx * 20, y: my + side * ny * 20 };
@@ -224,12 +228,12 @@ export default function Board(props: Props) {
           <g data-testid="led" data-brightness={level.toFixed(2)}>
             <polyline points={`${a.x},${a.y} ${kx + px},${ky + py} ${kx - px},${ky - py} ${top.x},${top.y}`} className="metal" fill="none" />
             <line x1={b.x} y1={b.y} x2={top.x} y2={top.y} className="metal" />
-            <circle cx={top.x} cy={top.y} r={24} fill="#ff2a2a" opacity={level * 0.45} pointerEvents="none" />
-            <path d={`M ${rim(0.7)} A 11 11 0 1 1 ${rim(-0.7)} Z`} fill={part.damaged ? '#222' : level > 0.02 ? `hsl(0 100% ${32 + level * 40}%)` : '#8d1f1f'} stroke="#4a0d0d" />
+            <circle cx={top.x} cy={top.y} r={24} fill={color.saturation < 50 ? '#ffd21f' : paint(55)} opacity={level * 0.45} pointerEvents="none" />
+            <path d={`M ${rim(0.7)} A 11 11 0 1 1 ${rim(-0.7)} Z`} fill={part.damaged ? '#222' : level > 0.02 ? paint((color.saturation < 50 ? 75 : 32) + level * (color.saturation < 50 ? 22 : 35)) : off} stroke="#3a3f46" />
             <text {...mark(a, b)} textAnchor="middle" className="polarity halo">＋</text>
             <text {...mark(b, a)} textAnchor="middle" className="polarity minus halo">−</text>
             {part.damaged && <text x={top.x} y={top.y + 7} textAnchor="middle" className="broken">✕</text>}
-            <title>赤色LED: ＋=アノード(長い足)、−=カソード(短い足、本体の平らな側)</title>
+            <title>{`${t.label}: `}＋=アノード(長い足)、−=カソード(短い足、本体の平らな側)</title>
           </g>
         );
       }
@@ -339,12 +343,21 @@ export default function Board(props: Props) {
         );
       }
       default: {
-        const color = t.kind === 'tinwire' ? '#9aa0a6' : WIRE_COLORS[index % WIRE_COLORS.length];
-        const lift = t.kind === 'tinwire' ? 0 : Math.min(26, len / 5);
-        const d = `M${a.x} ${a.y} Q ${mx} ${my - lift} ${b.x} ${b.y}`;
+        const jumper = t.kind === 'jumper';
+        const color = t.kind === 'tinwire' ? '#9aa0a6' : jumper ? '#7cab74' : CLIP_COLORS[index % CLIP_COLORS.length];
+        let d = `M${a.x} ${a.y} Q ${mx} ${my - (t.kind === 'clip' ? Math.min(26, len / 5) : 0)} ${b.x} ${b.y}`;
+        if (jumper && len > 0) {
+          // 下の部品や穴が見えるように、横に大きくふくらませる(縦の線は右、横の線は上へ)
+          let [ox, oy] = [(b.y - a.y) / len, (a.x - b.x) / len];
+          if (Math.abs(ox) > Math.abs(oy) ? ox < 0 : oy > 0) [ox, oy] = [-ox, -oy];
+          const bow = Math.min(90, len * 0.3);
+          d = `M${a.x} ${a.y} C ${a.x + ox * bow} ${a.y + oy * bow}, ${b.x + ox * bow} ${b.y + oy * bow}, ${b.x} ${b.y}`;
+        }
         return (
           <>
-            <path d={d} className="wire" stroke={color} />
+            {jumper && <path d={d} className="wire-edge" />}
+            <path d={d} className={jumper ? 'wire jumper' : 'wire'} stroke={color} />
+            {jumper && [a, b].map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={4} fill="#a87b6c" />)}
             {t.kind === 'clip' &&
               [a, b].map((p, i) => <rect key={i} x={p.x - 5} y={p.y - 11} width={10} height={10} rx={2} fill={color} />)}
             {Math.abs(amps) >= 2e-5 && (

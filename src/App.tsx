@@ -256,7 +256,7 @@ export default function App() {
         <p className="status" role="status">
           {message ||
             (armed
-              ? `${partType(armed).label}: 置きたい穴をタップ(クリック)してください。${armed === 'led-red' ? 'その穴が＋(長い足)、右隣が−(短い足)になります。' : ''}Escで取り消し`
+              ? `${partType(armed).label}: 置きたい穴をタップ(クリック)してください。${partType(armed).kind === 'led' ? 'その穴がK(−・短い足)、右隣がA(＋・長い足)になります。' : ''}Escで取り消し`
               : picking
                 ? `${picking.toUpperCase()}を当てる穴をタップしてください`
                 : selected

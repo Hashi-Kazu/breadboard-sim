@@ -58,3 +58,7 @@ input[type='number'] { width: 80px; }
 .scope polyline { fill: none; stroke-width: 1.5; }
 .polarity.minus { fill: #1d4ed8; }
 .halo { paint-order: stroke; stroke: #f1efe6; stroke-width: 3; pointer-events: none; }
+
+/* ジャンパー線: 下が透けて見える緑の線に、濃い縁取り */
+.wire-edge { fill: none; stroke: #1f4233; stroke-width: 8; stroke-linecap: round; opacity: 0.45; }
+.wire.jumper { stroke-width: 5; opacity: 0.8; }

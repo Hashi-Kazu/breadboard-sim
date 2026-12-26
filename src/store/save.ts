@@ -1,7 +1,7 @@
 // 保存と読み込み。キー名と形式は、利用者のデータを失わないように変えないこと
 import { isHole } from '../board/holes';
 import type { BoardState, Part, Settings } from '../board/model';
-import { isPartType, partType } from '../parts/catalog';
+import { isLedColor, isPartType, partType } from '../parts/catalog';
 
 export const STORAGE_KEY = 'breadboard-sim:v1';
 export const PROGRESS_KEY = 'breadboard-sim:progress';
@@ -22,6 +22,7 @@ function settingsOf(raw: any): Settings | undefined {
   if (typeof raw.on === 'boolean') s.on = raw.on;
   if (num(raw.position, 0, 1) !== undefined) s.position = raw.position;
   if (num(raw.lux, 0, 100000) !== undefined) s.lux = raw.lux;
+  if (isLedColor(raw.color)) s.color = raw.color;
   const c = raw.coil;
   if (c && num(c.turns, 1, 1000) && num(c.diameterMm, 1, 500) && num(c.lengthMm, 1, 1000))
     s.coil = { turns: c.turns, diameterMm: c.diameterMm, lengthMm: c.lengthMm };

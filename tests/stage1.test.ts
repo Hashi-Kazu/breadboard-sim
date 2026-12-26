@@ -4,6 +4,7 @@ import { addPart, commit, emptyBoard, initHistory, moveLeg, movePart, redo, rema
 import { solveBoard } from '../src/board/netlist';
 import { ledBrightness } from '../src/parts/catalog';
 import { colorBands } from '../src/parts/colorCode';
+import { parse, serialize } from '../src/store/save';
 import { solveDC } from '../src/sim/solver';
 import { measure } from '../src/tester/tester';
 
@@ -43,6 +44,25 @@ describe('直流解析', () => {
     expect(ledBrightness(i)).toBeGreaterThan(0);
     expect(ledBrightness(i)).toBeLessThan(0.3);
     expect(ledBrightness(0)).toBe(0);
+  });
+
+  it('色ごとの電圧: 4.5Vでは青は51Ωで約18mA、赤は200Ωで約12mA', () => {
+    const amps = (led: string, r: string) => solved([p('bat', 'bat3', 'T+1', 'T-1'), p('r', r, 'T+3', 'a5'), p('d', led, 'b5', 'b6'), p('w', 'jumper', 'a6', 'T-3')]).current('d');
+    expect(amps('led-blue', 'r51') * 1000).toBeGreaterThan(16);
+    expect(amps('led-blue', 'r51') * 1000).toBeLessThan(21);
+    expect(amps('led-red', 'r200') * 1000).toBeGreaterThan(11);
+    expect(amps('led-red', 'r200') * 1000).toBeLessThan(14);
+    expect(amps('led-white', 'r200')).toBeLessThan(amps('led-yg', 'r200'));
+  });
+
+  it('透明LEDの色は置いたときに決まり、保存しても変わらない', () => {
+    const s = addPart(emptyBoard(), 'led-clear', 'a1')!;
+    expect(s.parts[0].settings?.color).toBeDefined();
+    expect(parse(serialize(s))!.parts[0].settings).toEqual(s.parts[0].settings);
+  });
+
+  it('LEDは、左がK(−)、右がA(＋)の向きで置かれる', () => {
+    expect(addPart(emptyBoard(), 'led-red', 'c10')!.parts[0].legs).toEqual(['c11', 'c10']);
   });
 
   it('LEDを逆向きにすると電流が流れない (1µA未満)', () => {
@@ -131,6 +151,8 @@ it('カラーコード', () => {
   expect(names(10)).toBe('茶黒黒金');
   expect(names(51)).toBe('緑茶黒金');
   expect(names(75)).toBe('紫緑黒金');
+  expect(names(100)).toBe('茶黒茶金');
+  expect(names(200)).toBe('赤黒茶金');
   expect(names(1000)).toBe('茶黒赤金');
   expect(names(200000)).toBe('赤黒黄金');
 });
