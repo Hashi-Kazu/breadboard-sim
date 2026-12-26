@@ -103,3 +103,14 @@ test('盤面は1.2倍で表示する(穴の間隔が19.2px)', async ({ page }) =
   const b = await box(page, '[data-hole="a11"]');
   expect((b.x - a.x) / 10).toBeCloseTo(19.2, 1);
 });
+
+test('部品の数は、はじめは無制限。メニューで制限できる', async ({ page }) => {
+  await open(page, [{ id: 'r', type: 'r10', legs: ['a10', 'a14'] }]);
+  const chip = page.getByTestId('palette-r10');
+  await expect(chip).toBeEnabled();
+  await page.getByRole('button', { name: 'メニュー' }).click();
+  await page.getByLabel('部品の数を制限する').check();
+  await expect(chip).toBeDisabled();
+  await page.reload();
+  await expect(chip).toBeDisabled();
+});

@@ -11,7 +11,7 @@ export function serialize(board: BoardState): string {
   const parts = board.parts.map((p) =>
     partType(p.type).kind === 'tact' && p.settings ? { ...p, settings: { ...p.settings, on: false } } : p,
   );
-  return JSON.stringify({ app: 'breadboard-sim', version: 1, board: { ...board, parts } }, null, 2);
+  return JSON.stringify({ app: 'breadboard-sim', version: 1, board: { ...board, limited: !board.unlimited, parts } }, null, 2);
 }
 
 const num = (v: unknown, min: number, max: number) => (typeof v === 'number' && v >= min && v <= max ? v : undefined);
@@ -51,7 +51,8 @@ export function parse(text: string): BoardState | null {
       if (typeof p.damaged === 'string') part.damaged = p.damaged;
       parts.push(part);
     }
-    const board: BoardState = { parts, unlimited: data.board.unlimited === true };
+    // 以前のデータの unlimited: false は当時の初期値なので、制限とはみなさない。自分で選んだ制限は limited に残る
+    const board: BoardState = { parts, unlimited: data.board.limited !== true };
     if (typeof data.board.singleRail === 'boolean') board.singleRail = data.board.singleRail;
     return board;
   } catch {

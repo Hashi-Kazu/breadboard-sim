@@ -106,14 +106,22 @@ describe('ブレッドボード', () => {
     expect(connectedHoles('T+1')).not.toContain('B+1');
   });
 
+  it('以前の保存データも無制限で開き、自分で選んだ制限は保存される', () => {
+    const old = JSON.stringify({ app: 'breadboard-sim', version: 1, board: { parts: [p('r', 'r10', 'a1', 'a5')], unlimited: false } });
+    expect(parse(old)!.unlimited).toBe(true);
+    expect(parse(old)!.parts).toHaveLength(1);
+    expect(parse(serialize({ ...emptyBoard(), unlimited: false }))!.unlimited).toBe(false);
+  });
+
   it('1つの穴には足が1本しか挿せない', () => {
     const s = addPart(emptyBoard(), 'r51', 'a1')!;
     expect(addPart(s, 'r75', 'a1')).toBeNull();
     expect(moveLeg(addPart(s, 'r75', 'b1')!, s.parts[0].id, 0, 'b1')).toBeNull();
   });
 
-  it('数量は部品リストどおり。制限なしに切り替えられる', () => {
-    let s: BoardState = addPart(emptyBoard(), 'r10', 'a1')!;
+  it('数量ははじめは無制限。制限すると部品リストの数までになる', () => {
+    expect(addPart(addPart(emptyBoard(), 'r10', 'a1')!, 'r10', 'a20')).not.toBeNull();
+    let s: BoardState = addPart({ ...emptyBoard(), unlimited: false }, 'r10', 'a1')!;
     expect(remaining(s, 'r10')).toBe(0);
     expect(addPart(s, 'r10', 'a20')).toBeNull();
     s = { ...s, unlimited: true };

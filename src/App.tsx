@@ -326,8 +326,8 @@ export default function App() {
           <button disabled={!state.parts.length} onClick={() => { menu.current?.hidePopover(); clear(); }}>盤面を片付ける</button>
           <hr />
           <label>
-            <input type="checkbox" checked={state.unlimited} onChange={(e) => apply({ ...state, unlimited: e.target.checked })} />
-            部品の数を制限しない
+            <input type="checkbox" checked={!state.unlimited} onChange={(e) => apply({ ...state, unlimited: !e.target.checked })} />
+            部品の数を制限する
           </label>
           <label title={usesInnerRail(state.parts) ? '上の−か下の＋の列に部品があるため、切り替えられません' : ''}>
             <input type="checkbox" checked={single} disabled={usesInnerRail(state.parts)} onChange={(e) => apply({ ...state, singleRail: e.target.checked })} />

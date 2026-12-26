@@ -27,7 +27,7 @@ export interface Part {
 
 export interface BoardState {
   parts: Part[];
-  /** true なら数量制限なし */
+  /** true なら数量制限なし(はじめの状態) */
   unlimited: boolean;
   /** 電源ラインを上下1列(上が＋、下が−)にする。省略時は true */
   singleRail?: boolean;
@@ -37,7 +37,7 @@ export interface BoardState {
 export const usesInnerRail = (parts: Part[]) => parts.some((p) => p.legs.some(isInnerRail));
 export const isSingleRail = (state: BoardState) => (state.singleRail ?? true) && !usesInnerRail(state.parts);
 
-export const emptyBoard = (): BoardState => ({ parts: [], unlimited: false });
+export const emptyBoard = (): BoardState => ({ parts: [], unlimited: true });
 
 export function occupant(parts: Part[], holeId: string, exceptPart?: string): Part | undefined {
   return parts.find((p) => p.id !== exceptPart && p.legs.includes(holeId));
