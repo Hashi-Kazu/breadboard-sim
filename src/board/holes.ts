@@ -75,6 +75,20 @@ const universal = (cols: number, rows: number): Hole[] =>
     }),
   ).flat();
 
+// Arduino Uno: 盤面の下に置く。端子の穴は「@13」のように書き、GND の3つは中でつながっている
+const UNO_TOP = ['@GND1', '@13', '@12', '@11', '@10', '@9', '@8', '', '@7', '@6', '@5', '@4', '@3', '@2', '@1', '@0'];
+const UNO_BOTTOM = ['', '', '', '@3V3', '@5V', '@GND2', '@GND3', '', '', '', '@A0', '@A1', '@A2', '@A3', '@A4', '@A5'];
+export const UNO_HEIGHT = 176;
+export const isUnoHole = (id: string) => id.startsWith('@');
+/** Arduino の端子の番号。A0〜A5 は14〜19。電源の端子は -1 */
+export const unoPin = (id: string) => (/^@\d+$/.test(id) ? Number(id.slice(1)) : /^@A\d$/.test(id) ? 14 + Number(id[2]) : -1);
+export const unoHoleAt = (id: string, step: number): string | null => {
+  const row = UNO_TOP.includes(id) ? UNO_TOP : UNO_BOTTOM;
+  return row[row.indexOf(id) + step] || null;
+};
+const unoHoles = (y: number): Hole[] =>
+  [UNO_TOP, UNO_BOTTOM].flatMap((row, r) => row.flatMap((id, i) => (id ? [{ id, x: colX(i), y: y + 34 + r * 112, net: id.replace(/\d$/, (d) => (id.startsWith('@GND') ? '' : d)) }] : [])));
+
 export interface BoardShape {
   label: string;
   cols: number;
@@ -101,8 +115,14 @@ export const isBread = (kind: BoardKind) => kind === 'bread' || kind === 'wide';
 export const isBoardKind = (v: unknown): v is BoardKind => typeof v === 'string' && Object.hasOwn(BOARDS, v);
 
 const byId = (holes: Hole[]) => new Map(holes.map((h) => [h.id, h]));
-const BY_ID = byId([...WIDE_HOLES, ...BOARDS.u30x25.holes]);
-const BY_KIND = Object.fromEntries(Object.entries(BOARDS).map(([k, b]) => [k, byId(b.holes)])) as Record<BoardKind, Map<string, Hole>>;
+const UNO_HOLES = Object.fromEntries(Object.entries(BOARDS).map(([k, b]) => [k, unoHoles(b.height)])) as Record<BoardKind, Hole[]>;
+const BY_ID = byId([...WIDE_HOLES, ...BOARDS.u30x25.holes, ...UNO_HOLES.bread]);
+const BY_KIND = Object.fromEntries(Object.entries(BOARDS).map(([k, b]) => [k, byId([...b.holes, ...UNO_HOLES[k as BoardKind]])])) as Record<BoardKind, Map<string, Hole>>;
+/** 盤面の絵の大きさ。Arduino を置くと、その分だけ下に伸びる */
+export const boardSize = (kind: BoardKind, uno: boolean) => {
+  const { width, height, top } = BOARDS[kind];
+  return { width: uno ? Math.max(width, colX(15) + RIGHT) : width, height: height + (uno ? UNO_HEIGHT : 0), top };
+};
 
 /** 電源ラインの穴の位置は基板で違うので、位置を使うときは kind を渡す。つながり(net)だけなら省略できる */
 export const hole = (id: string, kind?: BoardKind): Hole => {
@@ -112,7 +132,7 @@ export const hole = (id: string, kind?: BoardKind): Hole => {
 };
 export const isHole = (id: string, kind: BoardKind = 'bread') => BY_KIND[kind].has(id);
 /** 画面に出す穴の名前 */
-export const holeName = (id: string) => id.replace(/^U(\d+)-(\d+)$/, '横$1縦$2');
+export const holeName = (id: string) => (isUnoHole(id) ? `Arduinoの${id.slice(1).replace(/^GND\d/, 'GND').replace('3V3', '3.3V').replace(/^\d+$/, '$&番')}` : id.replace(/^U(\d+)-(\d+)$/, '横$1縦$2'));
 
 /** 電源ラインが上下1列のボードには無い穴(上の−と下の＋) */
 export const isInnerRail = (id: string) => id.startsWith('T-') || id.startsWith('B+');
@@ -130,12 +150,15 @@ export function fromOldRail(id: string): string[] {
 
 /** 画面に出ている穴 */
 const SINGLE = { bread: HOLES.filter((h) => !isInnerRail(h.id)), wide: WIDE_HOLES.filter((h) => !isInnerRail(h.id)) };
-export const visibleHoles = (kind: BoardKind, single: boolean) => (single && (kind === 'bread' || kind === 'wide') ? SINGLE[kind] : BOARDS[kind].holes);
+export const visibleHoles = (kind: BoardKind, single: boolean, uno = false) => {
+  const holes = single && (kind === 'bread' || kind === 'wide') ? SINGLE[kind] : BOARDS[kind].holes;
+  return uno ? [...holes, ...UNO_HOLES[kind]] : holes;
+};
 
-export function nearestHole(x: number, y: number, maxDistance = PITCH, single = false, kind: BoardKind = 'bread'): Hole | null {
+export function nearestHole(x: number, y: number, maxDistance = PITCH, single = false, kind: BoardKind = 'bread', uno = false): Hole | null {
   let best: Hole | null = null;
   let bestD = maxDistance;
-  for (const h of visibleHoles(kind, single)) {
+  for (const h of visibleHoles(kind, single, uno)) {
     const d = Math.hypot(h.x - x, h.y - y);
     if (d <= bestD) {
       best = h;
@@ -147,6 +170,7 @@ export function nearestHole(x: number, y: number, maxDistance = PITCH, single = 
 
 export const connectedHoles = (id: string, kind: BoardKind = 'bread'): string[] => {
   const { net } = hole(id, kind);
+  if (isUnoHole(id)) return UNO_HOLES[kind].filter((h) => h.net === net).map((h) => h.id);
   if (net === id) return [id]; // ユニバーサル基板の穴は独立している
   return BOARDS[kind].holes.filter((h) => h.net === net).map((h) => h.id);
 };

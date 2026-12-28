@@ -116,6 +116,12 @@ export class Simulator {
     if (e?.type === 'vsource') e.volts = volts;
   }
 
+  /** 抵抗の値だけを変える。ピンの高低のように、つながり方が変わらない切り替えに使う */
+  setOhms(id: string, ohms: number) {
+    const e = this.byId.get(id);
+    if (e?.type === 'resistor') e.ohms = ohms;
+  }
+
   reset() {
     this.junction.clear();
     this.memory.clear();

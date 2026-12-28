@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { holeName } from '../board/holes';
 import type { Part, Settings } from '../board/model';
-import { DEFAULT_CELSIUS, DEFAULT_LUX, DEFAULT_POSITION } from '../board/netlist';
+import { DEFAULT_CELSIUS, DEFAULT_DISTANCE, DEFAULT_LUX, DEFAULT_POSITION } from '../board/netlist';
 import { coilValues, DEFAULT_COIL, WIRE_METERS } from '../parts/coil';
 import { ldrOhms, partType, thermistorOhms } from '../parts/catalog';
 import type { Fault } from '../sim/faults';
@@ -24,6 +24,29 @@ function LedGuide() {
 }
 
 /** 選んだ部品の操作 */
+/** 丸の中をドラッグして倒す。離すと、実物と同じようにまん中へ戻る */
+function StickPad({ x, y, onChange }: { x: number; y: number; onChange: (s: Settings) => void }) {
+  const tilt = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const at = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
+    onChange({ x: at((e.clientX - box.left) / box.width), y: at((e.clientY - box.top) / box.height) });
+  };
+  const back = () => onChange({ x: 0.5, y: 0.5 });
+  return (
+    <svg
+      className="pad" data-testid="stick" width={110} height={110} viewBox="0 0 110 110" role="img" aria-label="スティック(ドラッグして倒す)"
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); tilt(e); }}
+      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && tilt(e)}
+      onPointerUp={back}
+      onPointerCancel={back}
+    >
+      <rect width={110} height={110} rx={10} fill="#1f2328" />
+      <path d="M55 8V102M8 55H102" stroke="#4a5159" />
+      <circle cx={20 + x * 70} cy={20 + y * 70} r={18} fill="#566a84" stroke="#fff" strokeWidth={2} />
+    </svg>
+  );
+}
+
 export function Inspector({ part, amps, onChange, onReplace }: {
   part: Part;
   amps: number | undefined;
@@ -60,6 +83,24 @@ export function Inspector({ part, amps, onChange, onReplace }: {
       )}
       {t.kind === 'tilt' && <button onClick={() => onChange({ on: !s.on })}>{s.on ? 'まっすぐにする(ON)' : '傾ける(OFF)'}</button>}
       {t.kind === 'relay' && <p>コイルに約4V以上かかると、COMのつなぎ先がNCからNOに切り替わります。</p>}
+      {t.kind === 'sonar' && (
+        <label>
+          前の物までの距離
+          <input type="range" min={2} max={450} step={1} value={s.distance ?? DEFAULT_DISTANCE} onChange={(e) => onChange({ distance: Number(e.target.value) })} />
+          {s.distance ?? DEFAULT_DISTANCE} cm{(s.distance ?? DEFAULT_DISTANCE) > 400 && '(遠すぎて測れません)'}
+        </label>
+      )}
+      {t.kind === 'joystick' && (
+        <>
+          <StickPad x={s.x ?? 0.5} y={s.y ?? 0.5} onChange={onChange} />
+          <div>
+            <label>横(VRx)<input type="range" min={0} max={1} step={0.01} value={s.x ?? 0.5} onChange={(e) => onChange({ x: Number(e.target.value) })} /></label>
+            <label>縦(VRy)<input type="range" min={0} max={1} step={0.01} value={s.y ?? 0.5} onChange={(e) => onChange({ y: Number(e.target.value) })} /></label>
+          </div>
+          <button aria-pressed={!!s.on} onClick={() => onChange({ on: !s.on })}>{s.on ? '押し込みをやめる' : '押し込む(SW)'}</button>
+          <button onClick={() => onChange({ x: 0.5, y: 0.5 })}>まん中に戻す</button>
+        </>
+      )}
       {t.kind === 'thermistor' && (
         <label>
           温度

@@ -4,6 +4,7 @@ import type { Part } from '../board/model';
 import { BUZZER_MODEL, partType } from '../parts/catalog';
 import { Engine, type Meter, type Stats } from './engine';
 import type { Fault } from './faults';
+import type { SketchStatus } from '../arduino/runtime';
 
 export interface SignalInput {
   kind: 'off' | 'sine' | 'file';
@@ -15,7 +16,10 @@ export interface SignalInput {
 
 export type ToWorker =
   | { type: 'set'; parts: Part[]; power: boolean; meter: Meter | null; scope: { ch1: string; ch2: string; window: number } | null; sound: boolean }
-  | { type: 'input'; input: SignalInput };
+  | { type: 'input'; input: SignalInput }
+  /** Arduino の文を書き込み直して、はじめから動かす */
+  | { type: 'restart' }
+  | { type: 'serial'; text: string };
 
 export interface FromWorker {
   stats: Stats;
@@ -25,6 +29,8 @@ export interface FromWorker {
   /** [時刻, CH1, CH2] */
   scope: [number, number, number][];
   audio: Float32Array | null;
+  /** Arduino の文の状態と、シリアルに出た文字 */
+  sketch: (SketchStatus & { out: string }) | null;
   /** 実時間に対する計算の進み */
   speed: number;
 }
@@ -40,8 +46,11 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if (m.type === 'set') {
     message = m;
+    engine.watch = m.scope ? netsOf({ id: '', type: '', legs: [m.scope.ch1, m.scope.ch2] }) : [];
     engine.set(m.parts, m.power, m.meter);
-  } else {
+  } else if (m.type === 'restart') engine.restart();
+  else if (m.type === 'serial') engine.receive(m.text);
+  else {
     const s = m.input;
     engine.input =
       s.kind === 'sine'
@@ -99,6 +108,7 @@ setInterval(() => {
     scope,
     audio: audio.length ? Float32Array.from(audio) : null,
     speed,
+    sketch: engine.takeSketch(),
   };
   self.postMessage(out);
 }, 33);

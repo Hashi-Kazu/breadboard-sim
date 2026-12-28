@@ -17,11 +17,13 @@ export function useSimulation(parts: Part[], power: boolean, meter: Meter | null
   const trace = useRef<FromWorker['scope']>([]);
   const damage = useRef(onDamage);
   damage.current = onDamage;
+  const wasOn = useRef(false);
   const windowRef = useRef(0.2);
   windowRef.current = scope?.window ?? 0.2;
   const [frame, setFrame] = useState<Omit<FromWorker, 'audio' | 'scope'> & { trace: FromWorker['scope'] }>({
-    stats: { current: {}, state: {}, meter: null, seconds: 0 }, faults: [], damage: {}, error: null, speed: 1, trace: [],
+    stats: { current: {}, state: {}, meter: null, seconds: 0 }, faults: [], damage: {}, error: null, speed: 1, trace: [], sketch: null,
   });
+  const [serial, setSerial] = useState('');
   const [sound, setSound] = useState(false);
   const [volume, setVolume] = useState(0.25);
 
@@ -48,13 +50,16 @@ export function useSimulation(parts: Part[], power: boolean, meter: Meter | null
         a.next += buffer.duration;
       }
       if (Object.keys(m.damage).length) damage.current(m.damage);
-      setFrame({ stats: m.stats, faults: m.faults, damage: m.damage, error: m.error, speed: m.speed, trace: trace.current });
+      if (m.sketch?.out) setSerial((s) => (s + m.sketch!.out).slice(-20000));
+      setFrame({ stats: m.stats, faults: m.faults, damage: m.damage, error: m.error, speed: m.speed, trace: trace.current, sketch: m.sketch });
     };
     return () => w.terminate();
   }, []);
 
   useEffect(() => {
     if (!power) trace.current = [];
+    if (power && !wasOn.current) setSerial('');
+    wasOn.current = power;
     const m: ToWorker = { type: 'set', parts, power, meter, scope, sound };
     worker.current?.postMessage(m);
   }, [parts, power, meter?.mode, meter?.red, meter?.black, scope?.ch1, scope?.ch2, scope?.window, sound]);
@@ -78,5 +83,12 @@ export function useSimulation(parts: Part[], power: boolean, meter: Meter | null
 
   const setInput = useCallback((input: SignalInput) => worker.current?.postMessage({ type: 'input', input } satisfies ToWorker), []);
 
-  return { ...frame, sound, toggleSound, volume, setVolume, setInput };
+  const restart = useCallback(() => {
+    setSerial('');
+    worker.current?.postMessage({ type: 'restart' } satisfies ToWorker);
+  }, []);
+  const send = useCallback((text: string) => worker.current?.postMessage({ type: 'serial', text } satisfies ToWorker), []);
+  const clearSerial = useCallback(() => setSerial(''), []);
+
+  return { ...frame, serial, restart, send, clearSerial, sound, toggleSound, volume, setVolume, setInput };
 }

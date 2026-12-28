@@ -54,6 +54,18 @@ export const SAMPLES: Sample[] = [
     ),
   },
   {
+    id: 'arduino',
+    title: 'Arduinoで点滅させる',
+    tryThis: '電源をONにすると、盤面の下のプログラムが動いてLEDが点滅します。delay の数を変えて「書き込み直す」を押すと、速さが変わります。',
+    parts: () => circuit(
+      ['uno', []],
+      ['jumper', ['@13', 'j5']],
+      ['r200', ['g5', 'g9']],
+      ['led-red', ['i9', 'i8']],
+      ['jumper', ['j8', '@GND1']],
+    ),
+  },
+  {
     id: 'blink',
     title: '2つのLEDを交互に点滅',
     tryThis: '電源をONにすると、数秒で交互に光り始めます。オシロスコープを使うと、電圧の変化が見えます。',

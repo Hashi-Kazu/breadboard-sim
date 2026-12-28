@@ -9,7 +9,7 @@ export const PROGRESS_KEY = 'breadboard-sim:progress';
 export function serialize(board: BoardState): string {
   // 押しているスイッチは保存しない
   const parts = board.parts.map((p) =>
-    partType(p.type).kind === 'tact' && p.settings ? { ...p, settings: { ...p.settings, on: false } } : p,
+    ['tact', 'joystick'].includes(partType(p.type).kind) && p.settings ? { ...p, settings: { ...p.settings, on: false } } : p,
   );
   return JSON.stringify({ app: 'breadboard-sim', version: 1, board: { ...board, limited: !board.unlimited, parts } }, null, 2);
 }
@@ -23,6 +23,10 @@ function settingsOf(raw: any): Settings | undefined {
   if (num(raw.position, 0, 1) !== undefined) s.position = raw.position;
   if (num(raw.lux, 0, 100000) !== undefined) s.lux = raw.lux;
   if (num(raw.celsius, -50, 150) !== undefined) s.celsius = raw.celsius;
+  if (num(raw.distance, 0, 1000) !== undefined) s.distance = raw.distance;
+  if (num(raw.x, 0, 1) !== undefined) s.x = raw.x;
+  if (num(raw.y, 0, 1) !== undefined) s.y = raw.y;
+  if (typeof raw.sketch === 'string' && raw.sketch.length <= 100000) s.sketch = raw.sketch;
   if (isLedColor(raw.color)) s.color = raw.color;
   const c = raw.coil;
   if (c && num(c.turns, 1, 1000) && num(c.diameterMm, 1, 500) && num(c.lengthMm, 1, 1000))

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { open } from './helpers';
 
 const w = (id: string, a: string, b: string) => ({ id, type: 'jumper', legs: [a, b] });
-const KEYS = ['led-yellow', 'rgbled', 'bat9v', 'd1n4007', 'ldr', 'thermistor', 'tilt', 'relay', 'pn2222', 'hc595', 'l293d', 'buzzer', 'passivebuzzer', 'motor3v'];
+const KEYS = ['led-yellow', 'rgbled', 'bat9v', 'd1n4007', 'ldr', 'thermistor', 'tilt', 'relay', 'pn2222', 'hc595', 'l293d', 'buzzer', 'passivebuzzer', 'motor3v', 'sonar', 'joystick'];
 
 for (const key of KEYS)
   test(`${key} が一覧にあり、盤面に置ける`, async ({ page }) => {

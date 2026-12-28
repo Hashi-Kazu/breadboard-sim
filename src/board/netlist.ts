@@ -1,22 +1,27 @@
 // 配置された部品を回路(ネットリスト)に変換する
 import {
-  AMP_MODEL, BJT_MODEL, BUZZER_MODEL, CELL_OHMS, CELL_VOLTS, DIODE_MODEL, HC595_MODEL, L293_MODEL, ldrOhms, LED_MODEL, ledColorOf, ledSaturation, partType,
-  PASSIVE_BUZZER_OHMS, PHOTO_AMPS_PER_LUX, RELAY_MODEL, SPEAKER_OHMS, thermistorOhms, WIRE_OHMS,
+  AMP_MODEL, BJT_MODEL, BUZZER_MODEL, CELL_OHMS, CELL_VOLTS, DIODE_MODEL, JOYSTICK_OHMS, SONAR_MODEL, HC595_MODEL, L293_MODEL, ldrOhms, LED_MODEL, ledColorOf, ledSaturation, partType,
+  PASSIVE_BUZZER_OHMS, PHOTO_AMPS_PER_LUX, RELAY_MODEL, SPEAKER_OHMS, thermistorOhms, UNO_MODEL, WIRE_OHMS,
 } from '../parts/catalog';
 import { coilValues, DEFAULT_COIL } from '../parts/coil';
 import { solveDC, type Circuit, type Element, type Solution } from '../sim/solver';
-import { hole } from './holes';
+import { hole, unoPin } from './holes';
 import type { Part } from './model';
 
 export const DEFAULT_LUX = 300;
 export const DEFAULT_POSITION = 0.5;
 export const DEFAULT_CELSIUS = 25;
+export const DEFAULT_DISTANCE = 20;
 
 export interface NetOptions {
   /** ミニジャックに入力している電圧 */
   signal?: number;
   /** 電源電圧が足りて動作しているIC、吸い付いているリレー */
   powered?: Set<string>;
+  /** Arduino のピンの向き。省略時はすべて入力 */
+  pins?: { mode: 'in' | 'pullup' | 'out' }[];
+  /** 部品がなくても計算に入れる接点(テスターやオシロスコープを当てた所) */
+  watch?: string[];
   /** デジタルICの出力。true=H、false=L、null=切り離し */
   outputs?: Map<string, (boolean | null)[]>;
 }
@@ -32,6 +37,9 @@ export const bjtNets = (p: Part) => {
 };
 
 export const netsOf = (p: Part) => p.legs.map((l) => hole(l).net);
+
+/** 使われている Arduino の端子 */
+export const unoNets = (parts: Part[], watch: string[] = []) => new Set([...parts.flatMap(netsOf), ...watch].filter((n) => n.startsWith('@')));
 
 /** 1個体ごとのばらつき。対称な回路が発振を始められるようにする */
 const spread = (id: string) => 1 + (([...id].reduce((s, c) => s * 31 + c.charCodeAt(0), 7) % 41) - 20) / 1000;
@@ -90,6 +98,46 @@ export function toElements(parts: Part[], power: boolean, options: NetOptions = 
         r(`${id}:rs`, a, `${id}:j`, BUZZER_MODEL.ohms);
         out.push({ type: 'diode', id, a: `${id}:j`, k: b, is: BUZZER_MODEL.is, n: BUZZER_MODEL.n });
         break;
+      case 'uno': {
+        if (!power) break; // USBを抜いた状態
+        out.push({ type: 'vsource', id, plus: '@5Vs', minus: '@GND', volts: 5 });
+        r(`${id}:5v`, '@5Vs', '@5V', UNO_MODEL.supplyOhms);
+        const used = unoNets(parts, options.watch);
+        if (used.has('@3V3')) {
+          out.push({ type: 'vsource', id: `${id}:3v`, plus: '@3V3s', minus: '@GND', volts: 3.3 });
+          r(`${id}:3vr`, '@3V3s', '@3V3', 1);
+        }
+        for (const net of used) {
+          const i = unoPin(net);
+          if (i < 0) continue;
+          const mode = options.pins?.[i].mode ?? 'in';
+          if (mode === 'in') r(`${id}:i${i}`, net, '@GND', UNO_MODEL.inputOhms);
+          else if (mode === 'pullup') r(`${id}:i${i}`, '@5V', net, UNO_MODEL.pullupOhms);
+          else {
+            // 高い側と低い側のスイッチ。どちらかを閉じる(計算の側で切り替える)
+            r(`${id}:h${i}`, '@5V', net, UNO_MODEL.openOhms);
+            r(`${id}:l${i}`, net, '@GND', UNO_MODEL.pinOhms);
+          }
+        }
+        break;
+      }
+      case 'sonar': {
+        const [vcc, trig, echo, gnd] = n;
+        r(id, vcc, gnd, SONAR_MODEL.ohms);
+        r(`${id}:t`, trig, gnd, SONAR_MODEL.inputOhms);
+        const high = options.outputs?.get(id)?.[0];
+        r(`${id}:e`, high ? vcc : echo, high ? echo : gnd, SONAR_MODEL.outputOhms);
+        break;
+      }
+      case 'joystick': {
+        const [gnd, vcc, vx, vy, sw] = n;
+        for (const [key, out, at] of [['x', vx, p.settings?.x ?? 0.5], ['y', vy, p.settings?.y ?? 0.5]] as const) {
+          r(`${id}:${key}1`, gnd, out, Math.max(1, JOYSTICK_OHMS * at));
+          r(`${id}:${key}2`, out, vcc, Math.max(1, JOYSTICK_OHMS * (1 - at)));
+        }
+        if (p.settings?.on) r(`${id}:sw`, sw, gnd, 0.05);
+        break;
+      }
       case 'passivebuzzer': r(id, a, b, PASSIVE_BUZZER_OHMS); break;
       case 'relay':
         r(id, a, b, RELAY_MODEL.coilOhms);
@@ -143,8 +191,9 @@ export function toElements(parts: Part[], power: boolean, options: NetOptions = 
   return out;
 }
 
-/** 基準電位は最初の電池の−極。電池がなければジャックのGND */
+/** 基準電位は、Arduino があればその GND、なければ最初の電池の−極かジャックのGND */
 export function groundNet(parts: Part[]): string | undefined {
+  if (parts.some((p) => p.type === 'uno' && !p.damaged)) return '@GND';
   const ref = parts.find((p) => partType(p.type).kind === 'battery') ?? parts.find((p) => partType(p.type).kind === 'jack');
   return ref && hole(ref.legs[1]).net;
 }

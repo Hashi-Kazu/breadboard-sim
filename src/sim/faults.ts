@@ -1,12 +1,14 @@
 // 失敗の検出と、初心者向けの段階的な解説
-import { bjtNets, netsOf } from '../board/netlist';
+import { bjtNets, netsOf, unoNets } from '../board/netlist';
+import { unoPin } from '../board/holes';
 import type { Part } from '../board/model';
-import { AMP_MODEL, bjtMax, DIODE_MODEL, HC595_MODEL, isOffBoard, L293_MODEL, LED_MODEL, partType, RELAY_MODEL, PHOTO_MAX, RESISTOR_WATTS } from '../parts/catalog';
+import { AMP_MODEL, bjtMax, DIODE_MODEL, HC595_MODEL, isOffBoard, L293_MODEL, LED_MODEL, partType, RELAY_MODEL, SONAR_MODEL, UNO_MODEL, PHOTO_MAX, RESISTOR_WATTS } from '../parts/catalog';
 
 export type FaultCode =
   | 'short' | 'led-reverse' | 'led-overcurrent' | 'resistor-power' | 'cap-reverse' | 'cap-overvoltage'
   | 'motor-overcurrent' | 'bjt-pins' | 'bjt-rating' | 'ic-reversed' | 'ic-undervoltage' | 'same-row' | 'open'
-  | 'diode-overcurrent' | 'buzzer-reverse' | 'relay-undervoltage' | 'relay-overvoltage' | 'chip-reversed' | 'chip-voltage' | 'chip-overcurrent';
+  | 'diode-overcurrent' | 'buzzer-reverse' | 'relay-undervoltage' | 'relay-overvoltage' | 'chip-reversed' | 'chip-voltage' | 'chip-overcurrent'
+  | 'sonar-voltage' | 'uno-pin-overcurrent' | 'uno-supply' | 'uno-voltage';
 
 export interface Fault {
   code: FaultCode;
@@ -26,6 +28,10 @@ const TEXT: Record<FaultCode, [string, string, string]> = {
   'motor-overcurrent': ['モーターに電流が流れすぎています', 'モーターの電圧(1.5V用、3V用)に対して、電源の電圧が高すぎます。大きな電流が流れ、モーターや電池が熱くなります。', '1.5V用には単3×1本、3V用には単3×2本を使うなど、電源の電圧を下げてください。'],
   'diode-overcurrent': ['ダイオードに電流が流れすぎています', 'ダイオードは順方向ではほとんど電流を妨げません。1N4007に流せるのは1Aまでです。', 'ダイオードと直列に、抵抗やモーターなどの負荷を入れてください。'],
   'buzzer-reverse': ['ブザーが逆向きです', '電池で鳴るブザーは中に発振回路が入っていて、＋と−の向きが決まっています。', 'ブザーの足を入れ替えて、「＋」の足を電池の＋側にしてください。'],
+  'sonar-voltage': ['超音波センサーの電源が合っていません', 'このセンサーは5Vで動きます。電圧が低いと測れず、高すぎたり逆向きだったりすると壊れます。', 'VCCをArduinoの5Vに、GNDをGNDにつないでください。'],
+  'uno-pin-overcurrent': ['Arduinoのピンに電流が流れすぎています', '1本のピンに流せる電流は40mAまで、ふだんは20mA以下が目安です。モーター、リレー、スピーカーなどは、ピンだけでは動かせません。', 'LEDやブザーには直列に抵抗を入れてください。モーターやリレーは、トランジスタかL293Dを通して動かします。'],
+  'uno-supply': ['Arduinoの5Vがショートしているか、電流が流れすぎています', 'USBから取り出せる電流は、全部で500mAほどです。実物では保護のために電源が切れます。', '5VとGNDが、部品を通さずにつながっている所がないか確かめてください。大きなモーターには、別の電池を使います。'],
+  'uno-voltage': ['Arduinoの端子の電圧が範囲を外れています', '端子に加えてよいのは0〜5Vです。9V電池や、逆向きの電池をつなぐと、Arduinoが壊れます。', '5Vを超える電源は、端子に直接つながないでください。電池の−側は、ArduinoのGNDとつなぎます。'],
   'relay-undervoltage': ['リレーのコイルの電圧が足りません', `5V用のリレーは、コイルに${RELAY_MODEL.onVolts}V以上かけないと切り替わりません。`, '電源の電圧を上げるか、コイルと直列に入っている抵抗などを外してください。'],
   'relay-overvoltage': ['リレーのコイルの電圧が高すぎます', '5V用のコイルに高い電圧をかけると、電流が増えてコイルが熱くなります。', '電源の電圧を5V前後まで下げてください。'],
   'chip-reversed': ['ICの電源が逆向きです', 'ICは切り欠き(丸印)の向きで足の番号が決まります。180度逆に挿すと、電源が違う足に加わります。', 'ICを選んで「回転」を押し、向きを入れ替えてください。1番ピンは丸印のそばです。'],
@@ -110,6 +116,26 @@ export class FaultMonitor {
           if (v[1] - v[0] > 1) this.report('led-reverse', p.id);
           this.strain('led-overcurrent', p.id, probe.currentOf(p.id) > LED_MODEL.maxAmps, dt);
           break;
+        case 'sonar': {
+          const supply = v[0] - v[3];
+          if (Math.abs(supply) > 0.5 && supply < SONAR_MODEL.minVolts) this.report('sonar-voltage', p.id);
+          this.strain('sonar-voltage', p.id, supply > SONAR_MODEL.maxVolts || supply < -1, dt);
+          break;
+        }
+        case 'uno': {
+          this.strain('uno-supply', p.id, i > UNO_MODEL.maxSupplyAmps, dt, false);
+          const gnd = probe.voltageAt('@GND');
+          let [amps, out] = [0, false];
+          for (const net of unoNets(parts)) {
+            const pin = unoPin(net);
+            const volts = probe.voltageAt(net) - gnd;
+            if (pin >= 0) amps = Math.max(amps, ...['h', 'l'].map((x) => Math.abs(probe.currentOf(`${p.id}:${x}${pin}`))));
+            if (volts > UNO_MODEL.maxVolts || volts < UNO_MODEL.minVolts) out = true;
+          }
+          this.strain('uno-pin-overcurrent', p.id, amps > UNO_MODEL.maxPinAmps, dt, false);
+          this.strain('uno-voltage', p.id, out, dt);
+          break;
+        }
         case 'rgbled': this.strain('led-overcurrent', p.id, [...'rgb'].some((c) => probe.currentOf(`${p.id}:${c}`) > LED_MODEL.maxAmps), dt); break;
         case 'diode': this.strain('diode-overcurrent', p.id, i > DIODE_MODEL.maxAmps, dt); break;
         case 'buzzer': if (v[1] - v[0] > 1) this.report('buzzer-reverse', p.id); break;

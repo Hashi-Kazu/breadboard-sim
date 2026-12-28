@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { BOARDS, colX, connectedHoles, hole, isBread, isInnerRail, nearestHole, PITCH, RAIL_HALF, railHoles, railX, RAILS, ROWS, TRAY, universalY, visibleHoles, type BoardKind } from '../board/holes';
+import { BOARDS, boardSize, colX, connectedHoles, hole, isBread, isInnerRail, nearestHole, PITCH, RAIL_HALF, railHoles, railX, RAILS, ROWS, TRAY, universalY, visibleHoles, type BoardKind, UNO_HEIGHT } from '../board/holes';
 import type { Part } from '../board/model';
-import { DEFAULT_POSITION } from '../board/netlist';
+import { DEFAULT_DISTANCE, DEFAULT_POSITION } from '../board/netlist';
 import { colorBands } from '../parts/colorCode';
 import { BUZZER_MODEL, isDip, isOffBoard, LED_COLORS, ledBrightness, ledColorOf, partType } from '../parts/catalog';
 
@@ -13,6 +13,8 @@ interface Props {
   kind: BoardKind;
   /** 電源ラインが上下1列 */
   single: boolean;
+  /** Arduino を置いている */
+  uno: boolean;
   zoom: number;
   selectedPart: string | null;
   selectedHole: string | null;
@@ -71,9 +73,10 @@ function Flow({ from, to, amps }: { from: Point; to: Point; amps: number }) {
 }
 
 export default function Board(props: Props) {
-  const { parts, kind, single, selectedPart, selectedHole, probes, flow } = props;
-  const { cols, rows, width, height, top } = BOARDS[kind];
-  const holes = visibleHoles(kind, single);
+  const { parts, kind, single, uno, selectedPart, selectedHole, probes, flow } = props;
+  const { cols, rows, width, height } = BOARDS[kind];
+  const size = boardSize(kind, uno);
+  const holes = visibleHoles(kind, single, uno);
   const svgRef = useRef<SVGSVGElement>(null);
   const start = useRef<{ drag: Drag; x: number; y: number; cx: number; cy: number; moved: boolean; pressed?: string } | null>(null);
   const [ghost, setGhost] = useState<{ drag: Drag; x: number; y: number; dx: number; dy: number } | null>(null);
@@ -172,7 +175,7 @@ export default function Board(props: Props) {
     setGhost(null);
     if (!s) return;
     const p = svgPoint(svgRef.current!, e.clientX, e.clientY);
-    const near = nearestHole(p.x, p.y, PITCH, single, kind);
+    const near = nearestHole(p.x, p.y, PITCH, single, kind, uno);
     if (!s.moved) {
       if (props.aiming && near) props.onTapHole(near.id); // 置く場所を選んでいる間は、部品に重なっていても穴を優先する
       else if (s.drag.kind === 'part') props.onTapPart(s.drag.id, true);
@@ -200,6 +203,36 @@ export default function Board(props: Props) {
   };
 
   const offBoard = parts.filter((p) => isOffBoard(partType(p.type).kind));
+
+  const drawUno = (part: Part) => {
+    const lit = props.currents[`${part.id}:L`] ?? 0;
+    const right = colX(15) + 18;
+    const left = colX(0) - 40;
+    return (
+      <g data-testid="uno" data-led={lit.toFixed(2)}>
+        <rect x={left} y={height + 8} width={right - left} height={UNO_HEIGHT - 16} rx={7} className="uno" />
+        <rect x={left - 12} y={height + 50} width={44} height={38} rx={2} fill="#b9c0c7" stroke="#6c737b" />
+        <text x={left + 10} y={height + 73} textAnchor="middle" className="tiny dark">USB</text>
+        <rect x={colX(8)} y={height + 82} width={PITCH * 6.5} height={26} rx={2} fill="#1d2126" />
+        <text x={colX(8) + PITCH * 3.25} y={height + 99} textAnchor="middle" className="tiny">ATmega328P</text>
+        <text x={colX(2)} y={height + 98} className="uno-name">Arduino Uno</text>
+        <circle cx={colX(2) + 4} cy={height + 78} r={3.5} fill={lit > 0.02 ? `hsl(45 100% ${50 + lit * 20}%)` : '#4a4230'} />
+        <text x={colX(2) + 12} y={height + 81} className="tiny">L(13番)</text>
+        {visibleHoles(kind, single, true).filter((h) => h.id.startsWith('@')).map((h) => {
+          const upper = h.y < height + 80;
+          const name = h.id.slice(1).replace(/^GND\d/, 'GND').replace('3V3', '3.3V');
+          return (
+            <g key={h.id}>
+              <rect x={h.x - 7.5} y={h.y - 7.5} width={15} height={15} fill="#15181c" />
+              <text x={h.x} y={h.y + (upper ? 19 : -12)} textAnchor="middle" className="uno-pin" style={name.length > 2 ? { fontSize: 6.3 } : undefined}>{/^(3|5|6|9|10|11)$/.test(name) ? `~${name}` : name}</text>
+            </g>
+          );
+        })}
+        {part.damaged && <text x={colX(7)} y={height + 100} textAnchor="middle" className="broken">✕</text>}
+        <title>Arduino Uno(~ の付いた番号は analogWrite で明るさを変えられます)</title>
+      </g>
+    );
+  };
 
   const draw = (part: Part, index: number) => {
     const t = partType(part.type);
@@ -477,6 +510,35 @@ export default function Board(props: Props) {
           </g>
         );
       }
+      case 'sonar':
+        return (
+          <g data-testid="sonar">
+            {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={p.x + nx * 14} y2={p.y + ny * 14} className="metal" />)}
+            <g transform={`translate(${mx + nx * 30} ${my + ny * 30}) rotate(${angle})`}>
+              <rect x={-48} y={-18} width={96} height={36} rx={3} fill="#2566b0" stroke="#163f70" />
+              {[-28, 28].map((x) => <g key={x}><circle cx={x} cy={0} r={15} fill="#c3cad1" stroke="#6c737b" /><circle cx={x} cy={0} r={10} fill="#4a5159" /></g>)}
+              <text x={0} y={3} textAnchor="middle" className="tiny">{part.settings?.distance ?? DEFAULT_DISTANCE}cm</text>
+            </g>
+            {['VCC', 'Trig', 'Echo', 'GND'].map((pin, i) => <text key={pin} x={points[i].x - nx * 15} y={points[i].y - ny * 15 + 3} textAnchor="middle" className="pin small halo">{pin}</text>)}
+            {part.damaged && <text x={mx + nx * 30} y={my + ny * 30 + 7} textAnchor="middle" className="broken">✕</text>}
+            <title>{`超音波センサー(前の物まで${part.settings?.distance ?? DEFAULT_DISTANCE}cm)`}</title>
+          </g>
+        );
+      case 'joystick': {
+        const [x, y] = [part.settings?.x ?? 0.5, part.settings?.y ?? 0.5];
+        return (
+          <g data-testid="joystick">
+            {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={p.x + nx * 14} y2={p.y + ny * 14} className="metal" />)}
+            <g transform={`translate(${mx + nx * 40} ${my + ny * 40}) rotate(${angle})`}>
+              <rect x={-36} y={-28} width={72} height={56} rx={3} fill="#1f2328" stroke="#000" />
+              <circle r={23} fill="#3b4149" />
+              <circle cx={(x - 0.5) * 22} cy={(y - 0.5) * 22} r={part.settings?.on ? 11 : 13} fill={part.settings?.on ? '#ffb703' : '#0f1114'} stroke="#767f88" />
+            </g>
+            {['GND', '5V', 'X', 'Y', 'SW'].map((pin, i) => <text key={pin} x={points[i].x - nx * 15} y={points[i].y - ny * 15 + 3} textAnchor="middle" className="pin small halo">{pin}</text>)}
+            <title>ジョイスティック(選ぶと、倒す操作の欄が出ます)</title>
+          </g>
+        );
+      }
       case 'tact':
         return (
           <>
@@ -525,7 +587,7 @@ export default function Board(props: Props) {
           if (Math.abs(ox) > Math.abs(oy) ? ox < 0 : oy > 0) [ox, oy] = [-ox, -oy];
           // 向きはいつも同じにする。頂点(bow の 3/4)が盤面の端に近いときは、ふくらみだけを浅くする
           let bow = Math.min(66, len * 0.28);
-          const inside = () => mx + ox * bow * 0.75 < width - 10 && my + oy * bow * 0.75 > 8 - top;
+          const inside = () => mx + ox * bow * 0.75 < size.width - 10 && my + oy * bow * 0.75 > 8 - size.top;
           while (bow > 1 && !inside()) bow *= 0.9;
           d = `M${a.x} ${a.y} C ${a.x + ox * bow} ${a.y + oy * bow}, ${b.x + ox * bow} ${b.y + oy * bow}, ${b.x} ${b.y}`;
         }
@@ -556,9 +618,9 @@ export default function Board(props: Props) {
       aria-label={`${BOARDS[kind].label}。部品${parts.length}個。矢印キーで穴を選び、Enterで決定`}
       onKeyDown={key}
       onBlur={() => setCursor(null)}
-      viewBox={`0 ${-top} ${width} ${height + top}`}
-      width={width * props.zoom}
-      height={(height + top) * props.zoom}
+      viewBox={`0 ${-size.top} ${size.width} ${size.height + size.top}`}
+      width={size.width * props.zoom}
+      height={(size.height + size.top) * props.zoom}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -609,8 +671,11 @@ export default function Board(props: Props) {
           ))}
         </>
       )}
+      {parts.filter((p) => p.type === 'uno').map((part) => (
+        <g key={part.id} data-part={part.id} data-type="uno" className={`part fixed${part.id === selectedPart ? ' selected' : ''}`}>{drawUno(part)}</g>
+      ))}
       {holes.map((h) => (
-        <rect key={h.id} data-hole={h.id} x={h.x - 3} y={h.y - 3} width={6} height={6} rx={1.5} className={`hole${isBread(kind) ? '' : ' pad'}${highlighted.has(h.id) ? ' lit' : ''}`} />
+        <rect key={h.id} data-hole={h.id} x={h.x - 3} y={h.y - 3} width={6} height={6} rx={1.5} className={`hole${isBread(kind) ? '' : ' pad'}${h.id.startsWith('@') ? ' socket' : ''}${highlighted.has(h.id) ? ' lit' : ''}`} />
       ))}
 
       {props.preview && (props.preview.legs ?? [props.preview.at]).map((id) => (
@@ -618,7 +683,7 @@ export default function Board(props: Props) {
       ))}
       {cursor && <rect x={hole(cursor, kind).x - 8} y={hole(cursor, kind).y - 8} width={16} height={16} rx={3} className="cursor" />}
 
-      {parts.map((part, index) => (
+      {parts.map((part, index) => part.type !== 'uno' && (
         <g key={part.id} data-part={part.id} data-type={part.type} className={`part${part.id === selectedPart ? ' selected' : ''}`}>
           {draw(part, index)}
         </g>

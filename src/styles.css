@@ -147,6 +147,9 @@ kbd { font: inherit; font-weight: 700; }
 .polarity { fill: #b00020; font-size: 11px; font-weight: bold; }
 .polarity.minus { fill: #1d4ed8; }
 .pin { fill: #2b3440; font-size: 9px; font-weight: bold; }
+.pin.small { font-size: 7px; }
+.pad { touch-action: none; cursor: grab; flex: none; }
+.pad:active { cursor: grabbing; }
 .ring { fill: none; stroke: #d9480f; stroke-width: 1.8; opacity: 0.7; pointer-events: none; }
 .halo { paint-order: stroke; stroke: #f1efe6; stroke-width: 3; pointer-events: none; }
 .probe { cursor: grab; }
@@ -161,6 +164,24 @@ kbd { font: inherit; font-weight: 700; }
 .spin { animation: spin linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .flow, .spin { animation-play-state: paused; } }
+
+/* Arduino */
+.uno { fill: #0f7c86; stroke: #09555c; }
+.uno-name { fill: #fff; font-size: 12px; font-weight: 700; }
+.uno-pin { fill: #fff; font-size: 8.5px; font-weight: 700; }
+.part.fixed { cursor: pointer; }
+.hole.socket { fill: #4d555d; stroke: none; }
+.hole.socket.lit { fill: #ffb703; stroke: #fb8500; }
+.sketch { margin-top: 8px; }
+.sketch select { max-width: 100%; }
+.code { display: flex; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: #fff; font: 13px/1.55 'BIZ UDGothic', 'MS Gothic', ui-monospace, Consolas, monospace; }
+.panel .code pre { flex: none; margin: 0; padding: 8px 8px 8px 10px; font: inherit; text-align: right; color: var(--soft); background: var(--tint); overflow: visible; user-select: none; height: max-content; min-height: 100%; }
+.code .bad { background: #c92a2a; color: #fff; }
+.code textarea { flex: 1; min-width: 0; border: 0; padding: 8px; font: inherit; color: inherit; background: transparent; resize: none; overflow-x: auto; overflow-y: hidden; white-space: pre; tab-size: 2; min-height: 180px; }
+.serial { display: grid; gap: 5px; }
+.panel .serial pre { margin: 0; height: 120px; overflow: auto; background: #0d1410; color: #d5f0dc; border-radius: 6px; padding: 8px; font-size: 12px; white-space: pre-wrap; }
+.serial form { display: flex; gap: 6px; }
+.serial input { flex: 1; min-width: 0; min-height: 30px; padding: 2px 8px; font: inherit; border: 1px solid var(--line); border-radius: 6px; }
 
 /* スマホ: 部品は横に流す。指で押せる大きさにする */
 @media (max-width: 760px) {
@@ -180,6 +201,7 @@ kbd { font: inherit; font-weight: 700; }
 @media (pointer: coarse) {
   button, .file, select, input[type='number'], .bar button { min-height: 40px; }
   .chip { min-height: 40px; font-size: 12px; }
+  .code, .serial input { font-size: 16px; } /* これより小さいと、iPhone が画面を拡大してしまう */
   input[type='checkbox'] { width: 20px; height: 20px; }
 }
 .crash { display: grid; gap: 12px; justify-items: start; padding: 24px; }

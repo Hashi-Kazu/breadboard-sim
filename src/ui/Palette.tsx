@@ -5,13 +5,14 @@ import { colorBands } from '../parts/colorCode';
 /** よく使う順。strip は見出しと重なる言葉で、一覧では省く */
 const GROUPS: { title: string; kinds: Kind[]; strip?: RegExp; columns?: 2 }[] = [
   { title: '電池', kinds: ['battery'], strip: /^電池ボックス / },
+  { title: 'マイコン', kinds: ['uno'] },
   { title: '配線', kinds: ['jumper', 'clip', 'tinwire'] },
   { title: 'LED', kinds: ['led', 'rgbled'], strip: /色?LED/, columns: 2 },
   { title: '抵抗', kinds: ['resistor', 'pot'], strip: /^抵抗 /, columns: 2 },
   { title: 'スイッチ', kinds: ['tact', 'slide', 'tilt', 'relay'], strip: /スイッチ$/ },
   { title: 'コンデンサ', kinds: ['ecap', 'ccap'], strip: /コンデンサ/ },
   { title: '半導体', kinds: ['npn', 'pnp', 'diode', 'photo'] },
-  { title: 'センサー', kinds: ['ldr', 'thermistor'] },
+  { title: 'センサー', kinds: ['ldr', 'thermistor', 'sonar', 'joystick'] },
   { title: 'IC', kinds: ['ic386', 'hc595', 'l293d'], strip: /^IC / },
   { title: '音・モーター', kinds: ['speaker', 'buzzer', 'passivebuzzer', 'jack', 'coil', 'motor'] },
 ];
@@ -87,6 +88,15 @@ function PartIcon({ type }: { type: PartType }) {
     case 'buzzer':
     case 'passivebuzzer':
       body = <><circle cx={12} cy={8} r={7} fill="#22252a" /><circle cx={12} cy={8} r={1.6} fill="#8d949c" />{type.kind === 'buzzer' && <path d="M12 2.5v3M10.5 4h3" stroke="#fff" strokeWidth={1.1} />}</>;
+      break;
+    case 'sonar':
+      body = <><path d="M9 12V16M11 12V16M13 12V16M15 12V16" stroke="#8d949c" strokeWidth={1.2} /><rect x={1} y={2} width={22} height={10} rx={1.5} fill="#2566b0" /><circle cx={6.5} cy={7} r={4} fill="#c3cad1" /><circle cx={17.5} cy={7} r={4} fill="#c3cad1" /><circle cx={6.5} cy={7} r={2.3} fill="#4a5159" /><circle cx={17.5} cy={7} r={2.3} fill="#4a5159" /></>;
+      break;
+    case 'joystick':
+      body = <><rect x={4} y={1} width={16} height={14} rx={1.5} fill="#1f2328" /><circle cx={12} cy={8} r={5.6} fill="#4a5159" /><circle cx={13} cy={7} r={3.4} fill="#0f1114" stroke="#8d949c" strokeWidth={0.7} /></>;
+      break;
+    case 'uno':
+      body = <><rect x={3} y={2} width={19} height={12} rx={1.5} fill="#0f7c86" /><rect x={1} y={4} width={6} height={5} fill="#b9c0c7" /><rect x={10} y={8} width={10} height={3} fill="#1d2126" /><path d="M8 3.5H21M10 12.8H21" stroke="#15181c" strokeWidth={1.4} /></>;
       break;
     case 'speaker':
       body = <><circle cx={12} cy={8} r={7} fill="#4a525a" /><circle cx={12} cy={8} r={3} fill="#a9b3bb" /></>;

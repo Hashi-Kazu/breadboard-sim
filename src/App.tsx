@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { BOARDS, holeName, isBread, isHole, isInnerRail, nearestHole, PITCH, type BoardKind } from './board/holes';
+import { BOARDS, boardSize, holeName, isBread, isHole, isInnerRail, isUnoHole, nearestHole, PITCH, type BoardKind } from './board/holes';
 import {
-  addPart, boardKind, commit, emptyBoard, initHistory, isSingleRail, openBoard, usesInnerRail, moveLeg, movePart, redo, remaining, removePart, rotatePart, switchBoard, undo,
+  addPart, boardKind, commit, emptyBoard, hasUno, initHistory, isSingleRail, openBoard, usesInnerRail, moveLeg, movePart, redo, remaining, removePart, rotatePart, switchBoard, undo,
   updatePart, updateSettings, type BoardState, type History, type Settings,
 } from './board/model';
+import { DEFAULT_SKETCH } from './arduino/examples';
 import { ledBrightness, partType } from './parts/catalog';
 import { loadSample, type Sample } from './samples';
 import { parse, PROGRESS_KEY, serialize, STORAGE_KEY } from './store/save';
@@ -11,6 +12,7 @@ import { TASKS } from './tasks/judge';
 import { format, measure, type TesterMode } from './tester/tester';
 import Board, { svgPoint, type ProbeColor } from './ui/Board';
 import { HelpDialog, Samples } from './ui/Help';
+import SketchPanel from './ui/Sketch';
 import Palette, { WIRE_KINDS } from './ui/Palette';
 import { FaultPanel, Inspector, JackPanel, Scope, TaskPanel } from './ui/Panels';
 import { useSimulation } from './ui/useSimulation';
@@ -83,6 +85,7 @@ export default function App() {
   const state = history.present;
   const single = isSingleRail(state);
   const kind = boardKind(state);
+  const uno = hasUno(state);
   const universal = !isBread(kind);
   const BLOCKED = universal ? 'そこには挿せません。部品の足は1つの穴に1本だけです(線は重ねられます)。' : 'そこには挿せません。1つの穴に挿せる足は1本だけです。';
   const paletteDrag = useRef<{ x: number; y: number } | null>(null);
@@ -173,7 +176,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.matches?.('select, input:not([type=checkbox], [type=range])') || target.closest?.('dialog')) return;
+      if (target.matches?.('select, textarea, input:not([type=checkbox], [type=range])') || target.closest?.('dialog')) return;
       const key = e.key.toLowerCase();
       if (e.ctrlKey || e.metaKey) {
         if (key === 'z' && !e.shiftKey) travel(undo);
@@ -200,7 +203,7 @@ export default function App() {
       const svg = document.elementFromPoint(e.clientX, e.clientY)?.closest<SVGSVGElement>('svg.board');
       if (!svg) return null;
       const p = svgPoint(svg, e.clientX, e.clientY);
-      return nearestHole(p.x, p.y, undefined, single, kind)?.id ?? null;
+      return nearestHole(p.x, p.y, undefined, single, kind, uno)?.id ?? null;
     };
     const onMove = (e: PointerEvent) => setHover(under(e));
     const onUp = (e: PointerEvent) => {
@@ -230,7 +233,7 @@ export default function App() {
   useEffect(() => {
     const el = scroll.current;
     if (!el) return;
-    const { width, height, top } = BOARDS[kind];
+    const { width, height, top } = boardSize(kind, uno);
     const resize = () => {
       if (window.innerWidth <= 760) return setAutoZoom(1);
       // 830穴のボードは横に長いので、小さくしても全体を見せる。穴が押しにくくなるほどは縮めない
@@ -244,7 +247,14 @@ export default function App() {
       watch.disconnect();
       window.removeEventListener('resize', resize);
     };
-  }, [kind]);
+  }, [kind, uno]);
+
+  // Arduino を外したら、端子を指していたものを片付ける
+  useEffect(() => {
+    if (uno) return;
+    setProbes((p) => (Object.values(p).some(isUnoHole) ? probesFor(kind) : p));
+    setSelectedHole((h) => (h && isUnoHole(h) ? null : h));
+  }, [uno, kind]);
 
   // 基板を替えたら、前の基板の穴を指しているものを片付ける
   useEffect(() => {
@@ -312,24 +322,28 @@ export default function App() {
     setSelectedHole(null);
   };
 
+  const board = state.parts.find((p) => p.type === 'uno');
   const selected = state.parts.find((p) => p.id === selectedPart);
   const shown: Partial<Record<ProbeColor, string>> = {
     ...(mode ? { black: probes.black, red: probes.red } : {}),
     ...(scopeOn ? { ch1: probes.ch1, ch2: probes.ch2 } : {}),
   };
-  const working = power && state.parts.some((p) => partType(p.type).kind === 'battery' && Math.abs(sim.stats.current[p.id] ?? 0) > 1e-6);
+  const working = power && state.parts.some((p) => ['battery', 'uno'].includes(partType(p.type).kind) && Math.abs(sim.stats.current[p.id] ?? 0) > 1e-6);
   const guide = armed
     ? `${partType(armed).label}: ${WIRE_KINDS.includes(partType(armed).kind) ? '1つ目の穴' : '置きたい穴'}をクリック(タップ)してください。${partType(armed).kind === 'led' ? 'その穴がK(−・短い足)、右隣がA(＋・長い足)になります。' : ''}`
     : picking
       ? `${picking.toUpperCase()}を当てる穴をクリック(タップ)してください。`
       : wiring
         ? 'もう一方の端を挿す穴をクリック(タップ)してください。'
+        : selected?.type === 'uno'
+          ? 'Arduino Uno: 端子の穴に線を挿してつなぎます。プログラムは盤面の下の欄に書きます。'
         : selected
           ? `${partType(selected.type).label}: 足の穴 ${selected.legs.map(holeName).join(' と ')}`
           : selectedHole
-            ? universal ? `${holeName(selectedHole)}: ほかの穴とはつながっていません。同じ穴に線を挿すと、はんだ付けしたことになります` : `${selectedHole}: 色の付いた穴は内部でつながっています`
+            ? isUnoHole(selectedHole) ? `${holeName(selectedHole)}の端子です`
+            : universal ? `${holeName(selectedHole)}: ほかの穴とはつながっていません。同じ穴に線を挿すと、はんだ付けしたことになります` : `${selectedHole}: 色の付いた穴は内部でつながっています`
             : '部品を選んで、盤面の穴をクリック(タップ)すると置けます。';
-  const fit = () => scroll.current && setZoom((scroll.current.clientWidth - 2) / BOARDS[kind].width);
+  const fit = () => scroll.current && setZoom((scroll.current.clientWidth - 2) / boardSize(kind, uno).width);
   const has = (kind: string) => state.parts.some((p) => partType(p.type).kind === kind);
 
   return (
@@ -404,6 +418,14 @@ export default function App() {
           remaining={(key) => remaining(state, key)}
           only={learning && !allParts ? Object.keys(TASKS[taskIndex].parts) : null}
           onArm={(key, at) => {
+            // Arduino は置き場所が決まっているので、押すだけで出る
+            if (key === 'uno') {
+              arm(null);
+              const next = addPart(state, 'uno', '');
+              apply(next, 'Arduinoは1台だけ置けます。');
+              if (next) setSelectedPart(next.parts.at(-1)!.id);
+              return;
+            }
             // もう一度押したら取り消す
             paletteDrag.current = armed === key ? null : (at ?? null);
             arm(armed === key ? null : key);
@@ -452,6 +474,7 @@ export default function App() {
                   parts={state.parts}
                   kind={kind}
                   single={single}
+                  uno={uno}
                   zoom={zoom}
                   selectedPart={selectedPart}
                   selectedHole={selectedHole}
@@ -494,6 +517,22 @@ export default function App() {
               onSelect={setSelectedPart}
               onReplaceAll={() => patch((board) => ({ ...board, parts: board.parts.map(({ damaged, ...p }) => p) }))}
             />
+
+            {board && (
+              <SketchPanel
+                sketch={board.settings?.sketch ?? DEFAULT_SKETCH}
+                parts={state.parts}
+                running={power && !board.damaged}
+                status={sim.sketch}
+                serial={sim.serial}
+                onEdit={(sketch) => change(board.id, { sketch })}
+                onExample={(sketch) => apply(updateSettings(state, board.id, { sketch }))}
+                onRun={() => (power ? sim.restart() : setPower(true))}
+                onStop={() => setPower(false)}
+                onSend={sim.send}
+                onClearSerial={sim.clearSerial}
+              />
+            )}
 
             {!state.parts.length && !learning && universal && (
               <section className="welcome" aria-label="はじめに">

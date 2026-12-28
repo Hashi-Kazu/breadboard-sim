@@ -3,7 +3,7 @@ export type Kind =
   | 'tact' | 'slide' | 'pot' | 'ecap' | 'ccap'
   | 'npn' | 'pnp' | 'photo'
   | 'ic386' | 'speaker' | 'jack' | 'coil' | 'motor'
-  | 'rgbled' | 'diode' | 'ldr' | 'thermistor' | 'tilt' | 'buzzer' | 'passivebuzzer' | 'relay' | 'hc595' | 'l293d';
+  | 'rgbled' | 'diode' | 'ldr' | 'thermistor' | 'tilt' | 'buzzer' | 'passivebuzzer' | 'relay' | 'hc595' | 'l293d' | 'uno' | 'sonar' | 'joystick';
 
 export interface PartType {
   key: string;
@@ -56,6 +56,7 @@ export const PART_TYPES: PartType[] = [
   battery(1),
   battery(2),
   battery(3),
+  { key: 'uno', kind: 'uno', label: 'Arduino Uno', value: 5, quantity: 1, layout: [], pins: [] },
   { ...battery(6), key: 'bat9v', label: '9V電池 (006P)' },
   led('led-red', '赤色LED', 2),
   led('led-yellow', '黄色LED', 5),
@@ -89,6 +90,8 @@ export const PART_TYPES: PartType[] = [
   simple('d1n4007', 'diode', 'ダイオード 1N4007', 2, two(3), ['アノード(＋)', 'カソード(−・帯の側)']),
   simple('ldr', 'ldr', 'フォトレジスタ(光)', 2, two(1), ['1', '2']),
   simple('thermistor', 'thermistor', 'サーミスタ 10kΩ(温度)', 1, two(1), ['1', '2']),
+  simple('sonar', 'sonar', '超音波センサー(距離)', 1, [0, 1, 2, 3], ['VCC', 'Trig', 'Echo', 'GND']),
+  simple('joystick', 'joystick', 'ジョイスティック', 1, [0, 1, 2, 3, 4], ['GND', '+5V', 'VRx', 'VRy', 'SW']),
   simple('tilt', 'tilt', '傾きスイッチ', 1, two(1), ['1', '2']),
   simple('relay', 'relay', '5Vリレー', 1, [0, 1, 2, 3, 4], ['コイル1', 'コイル2', 'COM', 'NC', 'NO']),
   simple('hc595', 'hc595', 'IC 74HC595', 1, [0, 1, 2, 3, 4, 5, 6, 7], ['1 QB', '2 QC', '3 QD', '4 QE', '5 QF', '6 QG', '7 QH', '8 GND', '9 QH\'', '10 SRCLR', '11 SRCLK', '12 RCLK', '13 OE', '14 SER', '15 QA', '16 VCC']),
@@ -146,6 +149,11 @@ export const RELAY_MODEL = { coilOhms: 70, onVolts: 3.75, offVolts: 0.5, maxVolt
 export const HC595_MODEL = { minVolts: 2, maxVolts: 7, outputOhms: 40, maxAmps: 0.035 };
 /** 出力は 0.6A のとき、Hで約1.4V、Lで約1.2V下がる */
 export const L293_MODEL = { minVolts: 4, maxVolts: 7, maxMotorVolts: 36, high: 1e-12, low: 5e-11, n: 2, maxAmps: 0.6 };
+/** HC-SR04。Trig に10µsの合図を送ると、音が往復した時間だけ Echo が H になる。音は1cmを往復するのに約58.3µs */
+export const SONAR_MODEL = { ohms: 333, inputOhms: 1e5, outputOhms: 100, minVolts: 4.5, maxVolts: 5.5, triggerSeconds: 8e-6, delaySeconds: 460e-6, secondsPerCm: 2 / 34300, maxCm: 400, lostSeconds: 0.038 };
+export const JOYSTICK_OHMS = 10000;
+/** USBから5Vで動く。出力の抵抗は約25Ω、プルアップは約35kΩ */
+export const UNO_MODEL = { supplyOhms: 0.2, pinOhms: 25, openOhms: 1e9, inputOhms: 1e8, pullupOhms: 35000, maxPinAmps: 0.04, maxSupplyAmps: 0.5, maxVolts: 5.5, minVolts: -0.5 };
 /** 中央の溝をまたぐ、2列に足が並ぶIC */
 export const isDip = (kind: Kind) => kind === 'ic386' || kind === 'hc595' || kind === 'l293d';
 /** フォトトランジスタの光電流 (A/lx) */

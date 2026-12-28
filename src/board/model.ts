@@ -1,7 +1,7 @@
 // ボード上の部品の配置・移動・回転・削除と、元に戻す/やり直し
 import { CLEAR_COLORS, isDip, isOffBoard, partType, type LedColor } from '../parts/catalog';
 import type { CoilShape } from '../parts/coil';
-import { BOARDS, hole, isBread, isHole, isInnerRail, isRail, nearestHole, PITCH, railHoles, ROWS, visibleHoles, type BoardKind } from './holes';
+import { BOARDS, hole, isBread, isHole, isInnerRail, isRail, isUnoHole, nearestHole, PITCH, railHoles, ROWS, unoHoleAt, visibleHoles, type BoardKind } from './holes';
 
 export interface Settings {
   /** タクトスイッチを押している / スライドスイッチが右側 / 傾きスイッチを傾けている */
@@ -13,6 +13,13 @@ export interface Settings {
   /** 温度 (℃) */
   celsius?: number;
   coil?: CoilShape;
+  /** 超音波センサーの前にある物までの距離 (cm) */
+  distance?: number;
+  /** ジョイスティックの倒し方。左上が 0、まん中が 0.5、右下が 1 */
+  x?: number;
+  y?: number;
+  /** Arduino に書き込む文 */
+  sketch?: string;
   /** 透明LEDの光る色 */
   color?: LedColor;
 }
@@ -61,6 +68,8 @@ export function openBoard(state: BoardState, file: BoardState): BoardState {
   return { ...next, ...file, shelf: { ...next.shelf, ...file.shelf } };
 }
 
+export const hasUno = (state: BoardState) => state.parts.some((p) => p.type === 'uno');
+
 export const emptyBoard = (): BoardState => ({ parts: [], unlimited: true });
 
 export function occupant(parts: Part[], holeId: string, exceptPart?: string): Part | undefined {
@@ -77,12 +86,13 @@ const legsFree = (state: BoardState, legs: string[], type: string, self?: string
   new Set(legs).size === legs.length && legs.every((l) => holeFree(state, l, type, self));
 
 export function remaining(state: BoardState, typeKey: string): number {
-  if (state.unlimited) return Infinity;
+  if (state.unlimited && typeKey !== 'uno') return Infinity;
   return partType(typeKey).quantity - state.parts.filter((p) => p.type === typeKey).length;
 }
 
 /** 穴を列方向に dc ずらす。ずらせないときは null */
 function shift(id: string, dc: number, kind: BoardKind): string | null {
+  if (isUnoHole(id)) return unoHoleAt(id, dc);
   const u = /^U(\d+)-(\d+)$/.exec(id);
   if (u) {
     const c = Number(u[1]) + dc;
@@ -116,6 +126,8 @@ const columnOf = (id: string, kind: BoardKind) => (id.length > 1 && /^[TB][+-]/.
 
 function defaultLegs(typeKey: string, at: string, kind: BoardKind): string[] | null {
   const t = partType(typeKey);
+  if (t.kind === 'uno') return [];
+  if (isUnoHole(at) && isDip(t.kind)) return null;
   const u = /^U(\d+)-(\d+)$/.exec(at);
   const half = t.pins.length / 2;
   if (u && isDip(t.kind)) return dipOnUniversal(kind, Number(u[1]), Number(u[2]), false, half);
@@ -127,7 +139,8 @@ function defaultLegs(typeKey: string, at: string, kind: BoardKind): string[] | n
   const span = t.layout[t.layout.length - 1];
   const start = shift(at, span, kind) ? at : shift(at, -span, kind);
   if (!start) return null;
-  return t.layout.map((d) => shift(start, d, kind)!);
+  const legs = t.layout.map((d) => shift(start, d, kind));
+  return legs.every((l) => l !== null) ? legs : null;
 }
 
 let serial = 0;
@@ -143,6 +156,15 @@ export function addPart(state: BoardState, typeKey: string, at: string): BoardSt
   if (remaining(state, typeKey) <= 0) return null;
   const single = isSingleRail(state);
   let legs = defaultLegs(typeKey, at, boardKind(state));
+  // 端の穴から引く線は、反対側へ仮置きする。押した穴が1本目になるように入れ替える
+  if (legs && isWire(typeKey) && legs[1] === at) legs = [...legs].reverse();
+  // 線は、すぐ隣が使えなくても1本目は挿せるように、2本目をいちばん近い空き穴に仮置きする
+  if (isWire(typeKey) && (!legs || !legsFree(state, legs, typeKey)) && holeFree(state, at, typeKey)) {
+    const from = hole(at, boardKind(state));
+    const free = visibleHoles(boardKind(state), single, hasUno(state)).filter((h) => h.id !== at && holeFree(state, h.id, typeKey));
+    const near = free.sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))[0];
+    if (near) legs = [at, near.id];
+  }
   // 1列のボードでは、電源などの2本の線は上の＋と下の−に挿す
   if (single && legs && isOffBoard(partType(typeKey).kind) && /^(T\+|B-)/.test(at)) legs = [`T+${at.slice(2)}`, `B-${at.slice(2)}`];
   if (!legs || (single && legs.some(isInnerRail)) || !legsFree(state, legs, typeKey)) return null;
@@ -182,7 +204,7 @@ export function moveLeg(state: BoardState, id: string, leg: number, to: string):
 /** 画面上の移動量 (dx, dy) だけ部品全体を動かし、近くの穴に挿し直す */
 export function movePart(state: BoardState, id: string, dx: number, dy: number): BoardState | null {
   const part = state.parts.find((p) => p.id === id);
-  if (!part) return null;
+  if (!part?.legs.length) return null;
   const kind = boardKind(state);
   const half = part.legs.length / 2;
   if (isDip(partType(part.type).kind) && !isBread(kind)) {
@@ -196,13 +218,13 @@ export function movePart(state: BoardState, id: string, dx: number, dy: number):
     const first = Math.min(...part.legs.map((l) => columnOf(l, kind)));
     return replaceLegs(state, id, dipLegs(kind, first + Math.round(dx / PITCH), flipped, half));
   }
-  const rails = visibleHoles(kind, isSingleRail(state)).filter((h) => isRail(h.id) && holeFree(state, h.id, part.type, id));
+  const rails = visibleHoles(kind, isSingleRail(state), hasUno(state)).filter((h) => isRail(h.id) && holeFree(state, h.id, part.type, id));
   const legs: string[] = [];
   // 電源ラインの穴は左側にまとまっているので、右へ動かしても足は同じラインのいちばん近い空き穴に残す
   for (const l of part.legs) {
     const x = hole(l, kind).x + dx;
     const y = hole(l, kind).y + dy;
-    let to = nearestHole(x, y, PITCH * 1.5, isSingleRail(state), kind)?.id;
+    let to = nearestHole(x, y, PITCH * 1.5, isSingleRail(state), kind, hasUno(state))?.id;
     if (isRail(l) && (!to || isRail(to)))
       to = rails.filter((h) => !legs.includes(h.id) && Math.abs(h.y - y) <= PITCH * 1.5)
         .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]?.id;
@@ -215,7 +237,7 @@ export function movePart(state: BoardState, id: string, dx: number, dy: number):
 /** ICは180度の向き替え。ほかは1本目の足を中心に90度ずつ回し、最初に挿せた向きにする */
 export function rotatePart(state: BoardState, id: string): BoardState | null {
   const part = state.parts.find((p) => p.id === id);
-  if (!part) return null;
+  if (!part?.legs.length) return null;
   if (isDip(partType(part.type).kind)) return replaceLegs(state, id, turnDip(part.legs));
   const a = hole(part.legs[0], boardKind(state));
   for (let step = 1; step <= 3; step++) {
@@ -226,7 +248,7 @@ export function rotatePart(state: BoardState, id: string): BoardState | null {
       const x = a.x + (b.x - a.x) * Math.cos(angle) - (b.y - a.y) * Math.sin(angle);
       const y = a.y + (b.x - a.x) * Math.sin(angle) + (b.y - a.y) * Math.cos(angle);
       // 回転先にいちばん近い空き穴を探す(溝やレールの段差を吸収する)
-      const target = visibleHoles(boardKind(state), isSingleRail(state)).filter((h) => !legs.includes(h.id) && holeFree(state, h.id, part.type, id))
+      const target = visibleHoles(boardKind(state), isSingleRail(state), hasUno(state)).filter((h) => !legs.includes(h.id) && holeFree(state, h.id, part.type, id))
         .map((h) => ({ h, d: Math.hypot(h.x - x, h.y - y) }))
         .filter((c) => c.d <= PITCH * 1.5)
         .sort((p, q) => p.d - q.d)[0];
@@ -239,7 +261,8 @@ export function rotatePart(state: BoardState, id: string): BoardState | null {
 
 export const removePart = (state: BoardState, id: string): BoardState => ({
   ...state,
-  parts: state.parts.filter((p) => p.id !== id),
+  // Arduino を外すと、端子に挿していた線や部品も抜ける
+  parts: state.parts.filter((p) => p.id !== id && !(state.parts.find((x) => x.id === id)?.type === 'uno' && p.legs.some(isUnoHole))),
 });
 
 export const isRow = (id: string) => ROWS.some((r) => id.startsWith(r));
