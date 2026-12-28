@@ -3,7 +3,7 @@ export type Kind =
   | 'tact' | 'slide' | 'pot' | 'ecap' | 'ccap'
   | 'npn' | 'pnp' | 'photo'
   | 'ic386' | 'speaker' | 'jack' | 'coil' | 'motor'
-  | 'rgbled' | 'diode' | 'ldr' | 'thermistor' | 'tilt' | 'buzzer' | 'passivebuzzer' | 'relay' | 'hc595' | 'l293d' | 'uno' | 'sonar' | 'joystick';
+  | 'rgbled' | 'diode' | 'ldr' | 'thermistor' | 'tilt' | 'buzzer' | 'passivebuzzer' | 'relay' | 'hc595' | 'l293d' | 'uno' | 'dcjack' | 'sonar' | 'joystick';
 
 export interface PartType {
   key: string;
@@ -57,6 +57,7 @@ export const PART_TYPES: PartType[] = [
   battery(2),
   battery(3),
   { key: 'uno', kind: 'uno', label: 'Arduino Uno', value: 5, quantity: 1, layout: [], pins: [] },
+  { key: 'dc9v', kind: 'dcjack', label: '9V電池+ケーブル(Arduino用)', value: 9, quantity: 1, layout: [], pins: [] },
   { ...battery(6), key: 'bat9v', label: '9V電池 (006P)' },
   led('led-red', '赤色LED', 2),
   led('led-yellow', '黄色LED', 5),
@@ -71,6 +72,7 @@ export const PART_TYPES: PartType[] = [
   resistor(75, 2, '抵抗 75Ω'),
   resistor(100, 1, '抵抗 100Ω'),
   resistor(200, 1, '抵抗 200Ω'),
+  resistor(220, 1, '抵抗 220Ω'),
   resistor(1000, 2, '抵抗 1kΩ'),
   resistor(10000, 2, '抵抗 10kΩ'),
   resistor(100000, 1, '抵抗 100kΩ'),
@@ -152,6 +154,10 @@ export const L293_MODEL = { minVolts: 4, maxVolts: 7, maxMotorVolts: 36, high: 1
 /** HC-SR04。Trig に10µsの合図を送ると、音が往復した時間だけ Echo が H になる。音は1cmを往復するのに約58.3µs */
 export const SONAR_MODEL = { ohms: 333, inputOhms: 1e5, outputOhms: 100, minVolts: 4.5, maxVolts: 5.5, triggerSeconds: 8e-6, delaySeconds: 460e-6, secondsPerCm: 2 / 34300, maxCm: 400, lostSeconds: 0.038 };
 export const JOYSTICK_OHMS = 10000;
+/** 穴に挿さず、決まった場所に置く部品 */
+export const isFixed = (kind: Kind) => kind === 'uno' || kind === 'dcjack';
+/** Arduino の電源ジャックにつないだ9V電池。本体だけで約50mA使う。006P形の電池は大きな電流を続けて出せない */
+export const DC9V_MODEL = { boardAmps: 0.05, maxAmps: 0.2 };
 /** USBから5Vで動く。出力の抵抗は約25Ω、プルアップは約35kΩ */
 export const UNO_MODEL = { supplyOhms: 0.2, pinOhms: 25, openOhms: 1e9, inputOhms: 1e8, pullupOhms: 35000, maxPinAmps: 0.04, maxSupplyAmps: 0.5, max3v3Amps: 0.05, maxVolts: 5.5, minVolts: -0.5 };
 /** 中央の溝をまたぐ、2列に足が並ぶIC */

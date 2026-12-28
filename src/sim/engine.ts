@@ -6,7 +6,7 @@ import type { Part } from '../board/model';
 import { unoPin } from '../board/holes';
 import { Runtime, type SketchStatus } from '../arduino/runtime';
 import { DEFAULT_SKETCH } from '../arduino/examples';
-import { AMP_MODEL, partType, RELAY_MODEL, UNO_MODEL } from '../parts/catalog';
+import { AMP_MODEL, DC9V_MODEL, partType, RELAY_MODEL, UNO_MODEL } from '../parts/catalog';
 import { FaultMonitor, type Fault } from './faults';
 import { Simulator, type Element } from './solver';
 
@@ -135,6 +135,9 @@ export class Engine {
   }
 
   currentOf(id: string) {
+    // 電池のケーブルには、Arduino 本体と、5V・3.3V から取り出した分の合計が流れる
+    if (this.parts.some((p) => p.id === id && p.type === 'dc9v'))
+      return this.cpu ? DC9V_MODEL.boardAmps + Math.max(0, this.sim.current(this.cpuPart)) + Math.max(0, this.sim.current(`${this.cpuPart}:3v`)) : 0;
     return this.sim.current(id);
   }
 
@@ -230,7 +233,7 @@ export class Engine {
     for (const p of this.parts) if (p.type === 'sonar') this.sonars.listen(p, netsOf(p).map((n) => this.sim.nodeVoltage(n)), this.time - dt, this.time);
 
     const add = (id: string, value: number) => this.sums.set(id, (this.sums.get(id) ?? 0) + value * dt);
-    const sum = (id: string) => add(id, this.sim.current(id));
+    const sum = (id: string) => add(id, this.currentOf(id));
     // 基板の「L」のLEDは13番につながっている
     if (this.cpu) add(`${this.cpuPart}:L`, this.cpu.pins[13].mode === 'out' && this.cpu.levelAt(13, this.time * 1e6) ? 1 : 0);
     for (const p of this.parts) {

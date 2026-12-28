@@ -229,6 +229,30 @@ describe('Arduino Uno', () => {
     expect(text()).toBe('自分の文2');
   });
 
+  it('9V電池のケーブルは、Arduinoにだけ1本つなげて、外すと一緒に抜ける', () => {
+    expect(addPart(emptyBoard(), 'dc9v', '')).toBeNull();
+    let s = addPart(addPart(emptyBoard(), 'uno', '')!, 'dc9v', '')!;
+    expect(s.parts.map((x) => x.type)).toEqual(['uno', 'dc9v']);
+    expect(addPart(s, 'dc9v', '')).toBeNull();
+    expect(parse(serialize(s))).toEqual(s);
+    expect(removePart(s, s.parts[1].id).parts.map((x) => x.type)).toEqual(['uno']);
+    expect(removePart(s, s.parts[0].id).parts).toEqual([]);
+  });
+
+  it('9V電池でも同じように動き、使いすぎると知らせる', () => {
+    const cable = p('dc9v', []);
+    const parts = [uno(), cable, p('r220', ['b3', 'b7']), w('@13', 'a3'), p('led-red', ['c7', 'c8']), w('a8', '@GND2')];
+    const e = start(parts, 0.5);
+    const lamp = e.currentOf(parts[4].id);
+    expect(lamp).toBeGreaterThan(0.01);
+    expect(e.currentOf(cable.id)).toBeCloseTo(0.05 + lamp, 3);
+    expect(e.takeStats().current[cable.id]).toBeGreaterThan(0.05);
+    expect(codes(e)).toEqual([]);
+    const motor = [p('motor3v', ['c3', 'c5']), w('@5V', 'a3'), w('a5', '@GND2')];
+    expect(codes(start([uno(body('')), p('dc9v', []), ...motor], 0.6))).toContain('dc9v-load');
+    expect(codes(start([uno(body('')), ...motor], 0.6))).not.toContain('dc9v-load');
+  });
+
   it('PWMと読み取りを続けても、実時間より速く計算できる', () => {
     const parts = [uno(body('Serial.begin(9600);', 'analogWrite(9, analogRead(A0) / 4); if (millis() % 100 == 0) digitalWrite(13, !digitalRead(13));')), ...led('@9'), p('vr10k', ['h3', 'h4', 'h5']), w('i3', '@GND3'), w('i4', '@A0'), w('i5', '@5V')];
     const s = performance.now();

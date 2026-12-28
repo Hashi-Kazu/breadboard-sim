@@ -1,5 +1,5 @@
 // ボード上の部品の配置・移動・回転・削除と、元に戻す/やり直し
-import { CLEAR_COLORS, isDip, isOffBoard, partType, type LedColor } from '../parts/catalog';
+import { CLEAR_COLORS, isDip, isFixed, isOffBoard, partType, type LedColor } from '../parts/catalog';
 import type { CoilShape } from '../parts/coil';
 import { BOARDS, hole, isBread, isHole, isInnerRail, isRail, isUnoHole, nearestHole, PITCH, railHoles, ROWS, unoHoleAt, visibleHoles, type BoardKind } from './holes';
 
@@ -86,7 +86,7 @@ const legsFree = (state: BoardState, legs: string[], type: string, self?: string
   new Set(legs).size === legs.length && legs.every((l) => holeFree(state, l, type, self));
 
 export function remaining(state: BoardState, typeKey: string): number {
-  if (state.unlimited && typeKey !== 'uno') return Infinity;
+  if (state.unlimited && !isFixed(partType(typeKey).kind)) return Infinity;
   return partType(typeKey).quantity - state.parts.filter((p) => p.type === typeKey).length;
 }
 
@@ -126,7 +126,7 @@ const columnOf = (id: string, kind: BoardKind) => (id.length > 1 && /^[TB][+-]/.
 
 function defaultLegs(typeKey: string, at: string, kind: BoardKind): string[] | null {
   const t = partType(typeKey);
-  if (t.kind === 'uno') return [];
+  if (isFixed(t.kind)) return [];
   if (isUnoHole(at) && isDip(t.kind)) return null;
   const u = /^U(\d+)-(\d+)$/.exec(at);
   const half = t.pins.length / 2;
@@ -153,7 +153,7 @@ const newId = (parts: Part[]) => {
 
 /** 置けないときは null */
 export function addPart(state: BoardState, typeKey: string, at: string): BoardState | null {
-  if (remaining(state, typeKey) <= 0) return null;
+  if (remaining(state, typeKey) <= 0 || (partType(typeKey).kind === 'dcjack' && !hasUno(state))) return null;
   const single = isSingleRail(state);
   let legs = defaultLegs(typeKey, at, boardKind(state));
   // 端の穴から引く線は、反対側へ仮置きする。押した穴が1本目になるように入れ替える
@@ -261,8 +261,8 @@ export function rotatePart(state: BoardState, id: string): BoardState | null {
 
 export const removePart = (state: BoardState, id: string): BoardState => ({
   ...state,
-  // Arduino を外すと、端子に挿していた線や部品も抜ける
-  parts: state.parts.filter((p) => p.id !== id && !(state.parts.find((x) => x.id === id)?.type === 'uno' && p.legs.some(isUnoHole))),
+  // Arduino を外すと、端子に挿していた線や部品と、電池のケーブルも抜ける
+  parts: state.parts.filter((p) => p.id !== id && !(state.parts.find((x) => x.id === id)?.type === 'uno' && (p.legs.some(isUnoHole) || p.type === 'dc9v'))),
 });
 
 export const isRow = (id: string) => ROWS.some((r) => id.startsWith(r));

@@ -3,7 +3,7 @@ import { BOARDS, boardSize, colX, connectedHoles, hole, isBread, isInnerRail, ne
 import type { Part } from '../board/model';
 import { DEFAULT_DISTANCE, DEFAULT_POSITION } from '../board/netlist';
 import { colorBands } from '../parts/colorCode';
-import { BUZZER_MODEL, isDip, isOffBoard, LED_COLORS, ledBrightness, ledColorOf, partType } from '../parts/catalog';
+import { BUZZER_MODEL, isDip, isFixed, isOffBoard, LED_COLORS, ledBrightness, ledColorOf, partType } from '../parts/catalog';
 
 export type ProbeColor = 'red' | 'black' | 'ch1' | 'ch2';
 export const PROBE_COLORS: Record<ProbeColor, string> = { red: '#d62828', black: '#111111', ch1: '#e0a800', ch2: '#0aa5b5' };
@@ -135,7 +135,7 @@ export default function Board(props: Props) {
       ? { kind: 'probe', probe }
       : leg
         ? { kind: 'leg', id: leg.split(':')[0], leg: Number(leg.split(':')[1]) }
-        : part && parts.find((p) => p.id === part)?.type !== 'uno' // Arduino は動かせないので、引いたら盤面を横に送る
+        : part && !parts.some((p) => p.id === part && isFixed(partType(p.type).kind)) // Arduino は動かせないので、引いたら盤面を横に送る
           ? { kind: 'part', id: part }
           : { kind: 'pan', tap: part ?? undefined, scroll: svgRef.current!.parentElement!.scrollLeft };
     // タクトスイッチは、本体を押している間だけONになる
@@ -214,6 +214,8 @@ export default function Board(props: Props) {
         <rect x={left} y={height + 8} width={right - left} height={UNO_HEIGHT - 16} rx={7} className="uno" />
         <rect x={left - 12} y={height + 50} width={44} height={38} rx={2} fill="#b9c0c7" stroke="#6c737b" />
         <text x={left + 10} y={height + 73} textAnchor="middle" className="tiny dark">USB</text>
+        <rect x={left - 8} y={height + 116} width={36} height={30} rx={3} fill="#15181c" />
+        <text x={left + 10} y={height + 134} textAnchor="middle" className="tiny">電源</text>
         <rect x={colX(8)} y={height + 82} width={PITCH * 6.5} height={26} rx={2} fill="#1d2126" />
         <text x={colX(8) + PITCH * 3.25} y={height + 99} textAnchor="middle" className="tiny">ATmega328P</text>
         <text x={colX(2)} y={height + 98} className="uno-name">Arduino Uno</text>
@@ -231,6 +233,22 @@ export default function Board(props: Props) {
         })}
         {part.damaged && <text x={colX(7)} y={height + 100} textAnchor="middle" className="broken">✕</text>}
         <title>Arduino Uno(~ の付いた番号は analogWrite で明るさを変えられます)</title>
+      </g>
+    );
+  };
+
+  /** Arduino の電源ジャックに挿した9V電池 */
+  const drawDc = (part: Part) => {
+    const plug = colX(0) - 48;
+    const y = height + 131;
+    return (
+      <g data-testid="dc9v">
+        <path d={`M78 ${y - 8} C 96 ${y - 22}, 98 ${y}, ${plug - 20} ${y}`} className="lead" stroke="#d62828" />
+        <path d={`M78 ${y + 8} C 96 ${y + 22}, 98 ${y}, ${plug - 20} ${y}`} className="lead" stroke="#222" />
+        <rect x={plug - 22} y={y - 6} width={26} height={12} rx={3} fill="#2b2f36" stroke="#767f88" />
+        <rect x={6} y={y - 21} width={74} height={42} rx={5} className="battery" />
+        <text x={43} y={y + 4} textAnchor="middle" className="battery-text">9V電池</text>
+        <title>9V電池とケーブル(Arduinoの電源ジャックにつないでいます)</title>
       </g>
     );
   };
@@ -672,8 +690,8 @@ export default function Board(props: Props) {
           ))}
         </>
       )}
-      {parts.filter((p) => p.type === 'uno').map((part) => (
-        <g key={part.id} data-part={part.id} data-type="uno" className={`part fixed${part.id === selectedPart ? ' selected' : ''}`}>{drawUno(part)}</g>
+      {uno && parts.filter((p) => isFixed(partType(p.type).kind)).map((part) => (
+        <g key={part.id} data-part={part.id} data-type={part.type} className={`part fixed${part.id === selectedPart ? ' selected' : ''}`}>{part.type === 'uno' ? drawUno(part) : drawDc(part)}</g>
       ))}
       {holes.map((h) => (
         <rect key={h.id} data-hole={h.id} x={h.x - 3} y={h.y - 3} width={6} height={6} rx={1.5} className={`hole${isBread(kind) ? '' : ' pad'}${h.id.startsWith('@') ? ' socket' : ''}${highlighted.has(h.id) ? ' lit' : ''}`} />
@@ -684,7 +702,7 @@ export default function Board(props: Props) {
       ))}
       {cursor && <rect x={hole(cursor, kind).x - 8} y={hole(cursor, kind).y - 8} width={16} height={16} rx={3} className="cursor" />}
 
-      {parts.map((part, index) => part.type !== 'uno' && (
+      {parts.map((part, index) => !isFixed(partType(part.type).kind) && (
         <g key={part.id} data-part={part.id} data-type={part.type} className={`part${part.id === selectedPart ? ' selected' : ''}`}>
           {draw(part, index)}
         </g>

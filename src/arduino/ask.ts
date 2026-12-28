@@ -53,6 +53,7 @@ ${sketch.trimEnd()}
 ${FENCE}
 
 【今の配線】
+- Arduinoの電源: ${parts.some((p) => p.type === 'dc9v') ? '9V電池(電源ジャック)' : 'USB'}
 ${wiring.length ? wiring.map((x) => `- ${x}`).join('\n') : '- まだ何もつないでいません'}
 ${error ? `\n【出ているエラー】\n${error}\n` : ''}`;
 }

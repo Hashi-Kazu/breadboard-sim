@@ -140,3 +140,19 @@ test('壊れたArduinoは、プログラムの欄から交換できる', async (
   await page.getByRole('button', { name: '書き込んで動かす' }).click();
   await expect(page.getByRole('button', { name: '書き込み直す' })).toBeEnabled();
 });
+
+test('9V電池のケーブルを足してArduinoを動かす', async ({ page }) => {
+  await open(page, []);
+  await page.getByTestId('palette-dc9v').click();
+  await expect(page.locator('.status')).toContainText('先に「Arduino Uno」');
+  await page.getByTestId('sample-arduino').first().click();
+  await page.getByTestId('palette-dc9v').click();
+  await expect(page.getByTestId('dc9v')).toHaveCount(1);
+  await expect(page.locator('.status')).toContainText('9V電池のケーブル');
+  await page.getByRole('button', { name: '書き込んで動かす' }).click();
+  await expect.poll(() => led(page), { intervals: [50] }).toBeGreaterThan(0.3);
+  await page.screenshot({ path: 'test-results/dc9v.png', fullPage: true });
+  await page.locator('.uno-name').click();
+  await page.keyboard.press('Delete');
+  await expect(page.getByTestId('dc9v')).toHaveCount(0);
+});

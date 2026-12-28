@@ -5,7 +5,7 @@ import { colorBands } from '../parts/colorCode';
 /** よく使う順。strip は見出しと重なる言葉で、一覧では省く */
 const GROUPS: { title: string; kinds: Kind[]; strip?: RegExp; columns?: 2 }[] = [
   { title: '電池', kinds: ['battery'], strip: /^電池ボックス / },
-  { title: 'マイコン', kinds: ['uno'] },
+  { title: 'マイコン', kinds: ['uno', 'dcjack'] },
   { title: '配線', kinds: ['jumper', 'clip', 'tinwire'] },
   { title: 'LED', kinds: ['led', 'rgbled'], strip: /色?LED/, columns: 2 },
   { title: '抵抗', kinds: ['resistor', 'pot'], strip: /^抵抗 /, columns: 2 },
@@ -94,6 +94,9 @@ function PartIcon({ type }: { type: PartType }) {
       break;
     case 'joystick':
       body = <><rect x={4} y={1} width={16} height={14} rx={1.5} fill="#1f2328" /><circle cx={12} cy={8} r={5.6} fill="#4a5159" /><circle cx={13} cy={7} r={3.4} fill="#0f1114" stroke="#8d949c" strokeWidth={0.7} /></>;
+      break;
+    case 'dcjack':
+      body = <><rect x={1} y={3} width={10} height={11} rx={1.5} fill="#2f3b45" /><path d="M11 6C15 2 15 10 18 9" fill="none" stroke="#d62828" strokeWidth={1.5} /><path d="M11 11C14 13 15 9 18 9" fill="none" stroke="#22252a" strokeWidth={1.5} /><rect x={17} y={7} width={6} height={4} rx={1} fill="#22252a" /></>;
       break;
     case 'uno':
       body = <><rect x={3} y={2} width={19} height={12} rx={1.5} fill="#0f7c86" /><rect x={1} y={4} width={6} height={5} fill="#b9c0c7" /><rect x={10} y={8} width={10} height={3} fill="#1d2126" /><path d="M8 3.5H21M10 12.8H21" stroke="#15181c" strokeWidth={1.4} /></>;

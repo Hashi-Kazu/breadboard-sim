@@ -2,13 +2,13 @@
 import { bjtNets, netsOf, unoNets } from '../board/netlist';
 import { unoPin } from '../board/holes';
 import type { Part } from '../board/model';
-import { AMP_MODEL, bjtMax, DIODE_MODEL, HC595_MODEL, isOffBoard, L293_MODEL, LED_MODEL, partType, RELAY_MODEL, SONAR_MODEL, UNO_MODEL, PHOTO_MAX, RESISTOR_WATTS } from '../parts/catalog';
+import { AMP_MODEL, bjtMax, DIODE_MODEL, HC595_MODEL, isOffBoard, L293_MODEL, LED_MODEL, partType, RELAY_MODEL, DC9V_MODEL, SONAR_MODEL, UNO_MODEL, PHOTO_MAX, RESISTOR_WATTS } from '../parts/catalog';
 
 export type FaultCode =
   | 'short' | 'led-reverse' | 'led-overcurrent' | 'resistor-power' | 'cap-reverse' | 'cap-overvoltage'
   | 'motor-overcurrent' | 'bjt-pins' | 'bjt-rating' | 'ic-reversed' | 'ic-undervoltage' | 'same-row' | 'open'
   | 'diode-overcurrent' | 'buzzer-reverse' | 'relay-undervoltage' | 'relay-overvoltage' | 'chip-reversed' | 'chip-voltage' | 'chip-overcurrent'
-  | 'sonar-voltage' | 'uno-pin-overcurrent' | 'uno-supply' | 'uno-3v3' | 'uno-voltage';
+  | 'sonar-voltage' | 'uno-pin-overcurrent' | 'uno-supply' | 'uno-3v3' | 'dc9v-load' | 'uno-voltage';
 
 export interface Fault {
   code: FaultCode;
@@ -32,6 +32,7 @@ const TEXT: Record<FaultCode, [string, string, string]> = {
   'uno-pin-overcurrent': ['Arduinoのピンに電流が流れすぎています', '1本のピンに流せる電流は40mAまで、ふだんは20mA以下が目安です。モーター、リレー、スピーカーなどは、ピンだけでは動かせません。', 'LEDやブザーには直列に抵抗を入れてください。モーターやリレーは、トランジスタかL293Dを通して動かします。'],
   'uno-supply': ['Arduinoの5Vがショートしているか、電流が流れすぎています', 'USBから取り出せる電流は、全部で500mAほどです。実物では保護のために電源が切れます。', '5VとGNDが、部品を通さずにつながっている所がないか確かめてください。大きなモーターには、別の電池を使います。'],
   'uno-3v3': ['Arduinoの3.3Vがショートしているか、電流が流れすぎています', '3.3Vの端子から取り出せる電流は、50mAほどです。', '3.3VとGNDが、部品を通さずにつながっている所がないか確かめてください。多くの電流が要る部品は、5Vか電池につなぎます。'],
+  'dc9v-load': ['9V電池から電流を取り出しすぎています', '四角い9V電池は、大きな電流を続けて出すのが苦手です。実物では電圧が下がってArduinoが止まったり、電池がすぐに切れたりします。', 'モーターなどは、単3形の電池につないで動かします。電池の−側は、ArduinoのGNDとつなぎます。'],
   'uno-voltage': ['Arduinoの端子の電圧が範囲を外れています', '端子に加えてよいのは0〜5Vです。9V電池や、逆向きの電池をつなぐと、Arduinoが壊れます。', '5Vを超える電源は、端子に直接つながないでください。電池の−側は、ArduinoのGNDとつなぎます。'],
   'relay-undervoltage': ['リレーのコイルの電圧が足りません', `5V用のリレーは、コイルに${RELAY_MODEL.onVolts}V以上かけないと切り替わりません。`, '電源の電圧を上げるか、コイルと直列に入っている抵抗などを外してください。'],
   'relay-overvoltage': ['リレーのコイルの電圧が高すぎます', '5V用のコイルに高い電圧をかけると、電流が増えてコイルが熱くなります。', '電源の電圧を5V前後まで下げてください。'],
@@ -123,6 +124,7 @@ export class FaultMonitor {
           this.strain('sonar-voltage', p.id, supply > SONAR_MODEL.maxVolts || supply < -1, dt);
           break;
         }
+        case 'dcjack': this.strain('dc9v-load', p.id, i > DC9V_MODEL.maxAmps, dt, false); break;
         case 'uno': {
           this.strain('uno-supply', p.id, i > UNO_MODEL.maxSupplyAmps, dt, false);
           this.strain('uno-3v3', p.id, Math.abs(probe.currentOf(`${p.id}:3v`)) > UNO_MODEL.max3v3Amps, dt, false);

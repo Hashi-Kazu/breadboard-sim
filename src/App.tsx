@@ -5,7 +5,7 @@ import {
   updatePart, updateSettings, type BoardState, type History, type Settings,
 } from './board/model';
 import { DEFAULT_SKETCH } from './arduino/examples';
-import { ledBrightness, partType } from './parts/catalog';
+import { isFixed, ledBrightness, partType } from './parts/catalog';
 import { loadSample, type Sample } from './samples';
 import { parse, PROGRESS_KEY, serialize, STORAGE_KEY } from './store/save';
 import { TASKS } from './tasks/judge';
@@ -337,6 +337,8 @@ export default function App() {
         ? 'もう一方の端を挿す穴をクリック(タップ)してください。'
         : selected?.type === 'uno'
           ? 'Arduino Uno: 端子の穴に線を挿してつなぎます。プログラムは盤面の下の欄に書きます。'
+        : selected?.type === 'dc9v'
+          ? '9V電池のケーブル: Arduinoの電源ジャックにつながっています。電源をONにすると、USBの代わりにこの電池で動きます。'
         : selected
           ? `${partType(selected.type).label}: 足の穴 ${selected.legs.map(holeName).join(' と ')}`
           : selectedHole
@@ -418,11 +420,11 @@ export default function App() {
           remaining={(key) => remaining(state, key)}
           only={learning && !allParts ? Object.keys(TASKS[taskIndex].parts) : null}
           onArm={(key, at) => {
-            // Arduino は置き場所が決まっているので、押すだけで出る
-            if (key === 'uno') {
+            // Arduino と電池のケーブルは置き場所が決まっているので、押すだけで出る
+            if (isFixed(partType(key).kind)) {
               arm(null);
-              const next = addPart(state, 'uno', '');
-              apply(next, 'Arduinoは1台だけ置けます。');
+              const next = addPart(state, key, '');
+              apply(next, key === 'uno' ? 'Arduinoは1台だけ置けます。' : uno ? 'このケーブルは1本だけつなげます。' : '先に「Arduino Uno」を置いてください。このケーブルは、Arduinoの電源ジャックにつなぎます。');
               if (next) setSelectedPart(next.parts.at(-1)!.id);
               return;
             }

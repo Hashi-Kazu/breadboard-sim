@@ -132,12 +132,14 @@ describe('追加した部品', () => {
   it('すべての部品を、どの基板でも置いて、動かし、回し、保存できる', () => {
     for (const kind of ['bread', 'u15x15'] as const)
       for (const t of PART_TYPES) {
-        const s = addPart(switchBoard(emptyBoard(), kind), t.key, kind === 'bread' ? 'c8' : 'U7-7')!;
+        const empty = switchBoard(emptyBoard(), kind);
+        // 電池のケーブルは、Arduino を置いてからつなぐ
+        const s = addPart(t.key === 'dc9v' ? addPart(empty, 'uno', '')! : empty, t.key, kind === 'bread' ? 'c8' : 'U7-7')!;
         expect([kind, t.key, !!s]).toEqual([kind, t.key, true]);
-        const id = s.parts[0].id;
+        const id = s.parts.at(-1)!.id;
         for (const next of [s, movePart(s, id, 32, 0), rotatePart(s, id)]) {
           if (!next) continue;
-          const { legs } = next.parts[0];
+          const { legs } = next.parts.at(-1)!;
           expect(new Set(legs).size).toBe(t.pins.length);
           expect(legs.every((l) => isHole(l, kind))).toBe(true);
           expect(parse(serialize(next))!.parts).toEqual(next.parts);
