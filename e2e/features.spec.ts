@@ -43,7 +43,7 @@ test('課題の判定と、失敗のヒント', async ({ page }) => {
   await expect(fault).toContainText('直し方');
 });
 
-test('アンプ: 音をONにしても実時間で動き、スピーカーに波形が出る', async ({ page }) => {
+test('アンプ: 音をONにしても実時間で動き、スピーカーに波形が出る', { tag: '@speed' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await open(page, TASK_FIXTURES.amplifier);

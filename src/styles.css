@@ -146,6 +146,8 @@ kbd { font: inherit; font-weight: 700; }
 .battery-text { fill: #fff; font-size: 12.5px; }
 .polarity { fill: #b00020; font-size: 11px; font-weight: bold; }
 .polarity.minus { fill: #1d4ed8; }
+.pin { fill: #2b3440; font-size: 9px; font-weight: bold; }
+.ring { fill: none; stroke: #d9480f; stroke-width: 1.8; opacity: 0.7; pointer-events: none; }
 .halo { paint-order: stroke; stroke: #f1efe6; stroke-width: 3; pointer-events: none; }
 .probe { cursor: grab; }
 .tiny { fill: #fff; font-size: 8px; pointer-events: none; }

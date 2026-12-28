@@ -1,5 +1,5 @@
 // 保存と読み込み。キー名と形式は、利用者のデータを失わないように変えないこと
-import { COLS, fromOldRail, isBoardKind, isBread, isHole, isRail, type BoardKind } from '../board/holes';
+import { COLS, fromOldRail, isBoardKind, isHole, isRail, type BoardKind } from '../board/holes';
 import { canShare, type BoardState, type Part, type Settings } from '../board/model';
 import { isLedColor, isPartType, partType } from '../parts/catalog';
 
@@ -22,6 +22,7 @@ function settingsOf(raw: any): Settings | undefined {
   if (typeof raw.on === 'boolean') s.on = raw.on;
   if (num(raw.position, 0, 1) !== undefined) s.position = raw.position;
   if (num(raw.lux, 0, 100000) !== undefined) s.lux = raw.lux;
+  if (num(raw.celsius, -50, 150) !== undefined) s.celsius = raw.celsius;
   if (isLedColor(raw.color)) s.color = raw.color;
   const c = raw.coil;
   if (c && num(c.turns, 1, 1000) && num(c.diameterMm, 1, 500) && num(c.lengthMm, 1, 1000))
@@ -70,9 +71,9 @@ function intoColumns(parts: Part[]): Part[] | null {
   return parts.map((p) => ({ ...p, legs: p.legs.map((l) => (column(l) ? `${l[0]}${to.get(column(l))}` : l)) }));
 }
 
-/** 盤面1枚分を読む。いまのブレッドボードに収まらない以前の回路は、以前の大きさのボードで開く */
+/** 盤面1枚分を読む。いまのブレッドボードに収まらない以前の回路は、63列のボードで開く */
 function boardOf(raw: any, kind: BoardKind): { kind: BoardKind; parts: Part[] } | null {
-  const parts = isBread(kind) ? partsOf(moveOldRails(raw), 'wide') : partsOf(raw, kind);
+  const parts = kind === 'bread' ? partsOf(moveOldRails(raw), 'wide') : partsOf(raw, kind);
   if (!parts || kind !== 'bread') return parts && { kind, parts };
   const fitted = intoColumns(parts);
   return fitted ? { kind, parts: fitted } : { kind: 'wide', parts };

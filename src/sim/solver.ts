@@ -110,6 +110,12 @@ export class Simulator {
     for (const [n, i] of this.index) this.x[i] = before.get(n) ?? 0;
   }
 
+  /** 電圧源の電圧だけを変える。音の信号のように毎回変わるとき、回路を組み立て直さずに済む */
+  setVolts(id: string, volts: number) {
+    const e = this.byId.get(id);
+    if (e?.type === 'vsource') e.volts = volts;
+  }
+
   reset() {
     this.junction.clear();
     this.memory.clear();

@@ -1,7 +1,7 @@
 // 回路の計算を画面とは別のスレッドで進める
 import { netsOf } from '../board/netlist';
 import type { Part } from '../board/model';
-import { partType } from '../parts/catalog';
+import { BUZZER_MODEL, partType } from '../parts/catalog';
 import { Engine, type Meter, type Stats } from './engine';
 import type { Fault } from './faults';
 
@@ -33,7 +33,7 @@ export const AUDIO_RATE = 16000;
 const engine = new Engine();
 let message: Extract<ToWorker, { type: 'set' }> | null = null;
 let last = performance.now();
-let dc = 0;
+const dc = new Map<string, number>();
 let speed = 1;
 
 self.onmessage = (e: MessageEvent<ToWorker>) => {
@@ -57,8 +57,9 @@ setInterval(() => {
   const elapsed = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (!message) return;
-  const speaker = message.parts.find((p) => partType(p.type).kind === 'speaker');
-  const audible = message.parts.some((p) => ['speaker', 'jack', 'coil'].includes(partType(p.type).kind));
+  const sources = message.parts.filter((p) => ['speaker', 'buzzer', 'passivebuzzer'].includes(partType(p.type).kind));
+  // ブザーだけの回路は、音を出すときだけ細かく計算する
+  const audible = message.parts.some((p) => ['speaker', 'jack', 'coil'].includes(partType(p.type).kind)) || (message.sound && sources.length > 0);
   const dt = audible ? 1 / AUDIO_RATE : 2e-4;
   const scope: FromWorker['scope'] = [];
   const audio: number[] = [];
@@ -70,11 +71,21 @@ setInterval(() => {
     if (!engine.step(dt)) break;
     done++;
     if (nets && done % every === 0) scope.push([engine.time, engine.voltageAt(nets[0]), engine.voltageAt(nets[1])]);
-    if (message.sound && speaker) {
-      const [a, b] = netsOf(speaker);
-      const v = engine.voltageAt(a) - engine.voltageAt(b);
-      dc += (v - dc) * 0.002; // 直流分を除く
-      audio.push(Math.max(-1, Math.min(1, (v - dc) / 2)));
+    if (message.sound && sources.length) {
+      let sound = 0;
+      for (const p of sources) {
+        if (p.type === 'buzzer') {
+          // 発振回路入りのブザーは、電流が足りていれば決まった高さの音を出す
+          if (engine.currentOf(p.id) >= BUZZER_MODEL.minAmps) sound += Math.sin(2 * Math.PI * BUZZER_MODEL.hertz * engine.time) > 0 ? 0.3 : -0.3;
+          continue;
+        }
+        const [a, b] = netsOf(p);
+        const v = engine.voltageAt(a) - engine.voltageAt(b);
+        const mean = dc.get(p.id) ?? 0;
+        dc.set(p.id, mean + (v - mean) * 0.002); // 直流分を除く
+        sound += (v - mean) / 2;
+      }
+      audio.push(Math.max(-1, Math.min(1, sound)));
     }
     // 重い回路では、画面が固まらないように途中で切り上げる
     if (done % 64 === 0 && performance.now() - now > 25) break;

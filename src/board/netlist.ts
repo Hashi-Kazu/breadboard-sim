@@ -1,6 +1,7 @@
 // 配置された部品を回路(ネットリスト)に変換する
 import {
-  AMP_MODEL, BJT_MODEL, CELL_OHMS, CELL_VOLTS, LED_MODEL, MOTOR_OHMS, ledColorOf, ledSaturation, partType, PHOTO_AMPS_PER_LUX, SPEAKER_OHMS, WIRE_OHMS,
+  AMP_MODEL, BJT_MODEL, BUZZER_MODEL, CELL_OHMS, CELL_VOLTS, DIODE_MODEL, HC595_MODEL, L293_MODEL, ldrOhms, LED_MODEL, ledColorOf, ledSaturation, partType,
+  PASSIVE_BUZZER_OHMS, PHOTO_AMPS_PER_LUX, RELAY_MODEL, SPEAKER_OHMS, thermistorOhms, WIRE_OHMS,
 } from '../parts/catalog';
 import { coilValues, DEFAULT_COIL } from '../parts/coil';
 import { solveDC, type Circuit, type Element, type Solution } from '../sim/solver';
@@ -9,13 +10,26 @@ import type { Part } from './model';
 
 export const DEFAULT_LUX = 300;
 export const DEFAULT_POSITION = 0.5;
+export const DEFAULT_CELSIUS = 25;
 
 export interface NetOptions {
   /** ミニジャックに入力している電圧 */
   signal?: number;
-  /** 電源電圧が足りて動作しているIC */
+  /** 電源電圧が足りて動作しているIC、吸い付いているリレー */
   powered?: Set<string>;
+  /** デジタルICの出力。true=H、false=L、null=切り離し */
+  outputs?: Map<string, (boolean | null)[]>;
 }
+
+/** 出力の足(pins の番号)。74HC595 は QA〜QH と QH'、L293D は OUT1〜4 */
+export const OUTPUT_PINS = { hc595: [14, 0, 1, 2, 3, 4, 5, 6, 8], l293d: [2, 5, 10, 13] };
+
+/** トランジスタの足。並びは品種で違うので、名前から探す */
+export const bjtNets = (p: Part) => {
+  const n = netsOf(p);
+  const { pins } = partType(p.type);
+  return { e: n[pins.indexOf('E')], c: n[pins.indexOf('C')], b: n[pins.indexOf('B')] };
+};
 
 export const netsOf = (p: Part) => p.legs.map((l) => hole(l).net);
 
@@ -57,11 +71,49 @@ export function toElements(parts: Part[], power: boolean, options: NetOptions = 
       case 'ccap': out.push({ type: 'capacitor', id, a, b, farads: t.value }); break;
       case 'npn':
       case 'pnp':
-        out.push({ type: 'bjt', id, e: n[0], c: n[1], b: n[2], pnp: t.kind === 'pnp', is: BJT_MODEL.is, bf: BJT_MODEL.bf * spread(id), br: BJT_MODEL.br });
+        out.push({ type: 'bjt', id, ...bjtNets(p), pnp: t.kind === 'pnp', is: BJT_MODEL.is, bf: BJT_MODEL.bf * spread(id), br: BJT_MODEL.br });
         break;
       case 'photo': out.push({ type: 'photo', id, c: a, e: b, amps: (p.settings?.lux ?? DEFAULT_LUX) * PHOTO_AMPS_PER_LUX }); break;
       case 'speaker': r(id, a, b, SPEAKER_OHMS); break;
-      case 'motor': r(id, a, b, MOTOR_OHMS); break;
+      case 'motor': r(id, a, b, t.value); break; // 回転による逆起電力は扱わない
+      case 'rgbled':
+        for (const [i, color, key] of [[0, 'red', 'r'], [2, 'green', 'g'], [3, 'blue', 'b']] as const) {
+          r(`${id}:rs${key}`, n[i], `${id}:j${key}`, LED_MODEL.seriesOhms);
+          out.push({ type: 'diode', id: `${id}:${key}`, a: `${id}:j${key}`, k: n[1], is: ledSaturation(color), n: LED_MODEL.n });
+        }
+        break;
+      case 'diode': out.push({ type: 'diode', id, a, k: b, is: DIODE_MODEL.is, n: DIODE_MODEL.n }); break;
+      case 'ldr': r(id, a, b, ldrOhms(p.settings?.lux ?? DEFAULT_LUX)); break;
+      case 'thermistor': r(id, a, b, thermistorOhms(p.settings?.celsius ?? DEFAULT_CELSIUS)); break;
+      case 'tilt': if (!p.settings?.on) r(id, a, b, 0.05); break; // まっすぐ立てているとON
+      case 'buzzer':
+        r(`${id}:rs`, a, `${id}:j`, BUZZER_MODEL.ohms);
+        out.push({ type: 'diode', id, a: `${id}:j`, k: b, is: BUZZER_MODEL.is, n: BUZZER_MODEL.n });
+        break;
+      case 'passivebuzzer': r(id, a, b, PASSIVE_BUZZER_OHMS); break;
+      case 'relay':
+        r(id, a, b, RELAY_MODEL.coilOhms);
+        r(`${id}:sw`, n[2], options.powered?.has(id) ? n[4] : n[3], RELAY_MODEL.contactOhms);
+        break;
+      case 'hc595': {
+        const [gnd, vcc] = [n[7], n[15]];
+        r(`${id}:q`, vcc, gnd, 1e6);
+        options.outputs?.get(id)?.forEach((high, i) => {
+          if (high !== null) r(`${id}:o${i}`, high ? vcc : n[OUTPUT_PINS.hc595[i]], high ? n[OUTPUT_PINS.hc595[i]] : gnd, HC595_MODEL.outputOhms);
+        });
+        break;
+      }
+      case 'l293d': {
+        const gnd = n[3];
+        for (const [i, pin] of [4, 11, 12].entries()) r(`${id}:gnd${i}`, n[pin], gnd, 0.01); // 4つのGNDは中でつながっている
+        r(`${id}:q`, n[15], gnd, 500);
+        options.outputs?.get(id)?.forEach((high, i) => {
+          const pin = n[OUTPUT_PINS.l293d[i]];
+          if (high !== null)
+            out.push({ type: 'diode', id: `${id}:o${i}`, a: high ? n[7] : pin, k: high ? pin : gnd, is: high ? L293_MODEL.high : L293_MODEL.low, n: L293_MODEL.n });
+        });
+        break;
+      }
       case 'jack':
         out.push({ type: 'vsource', id, plus: `${id}:sig`, minus: b, volts: options.signal ?? 0 });
         r(`${id}:ro`, `${id}:sig`, a, 100);

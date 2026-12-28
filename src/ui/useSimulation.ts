@@ -20,7 +20,7 @@ export function useSimulation(parts: Part[], power: boolean, meter: Meter | null
   const windowRef = useRef(0.2);
   windowRef.current = scope?.window ?? 0.2;
   const [frame, setFrame] = useState<Omit<FromWorker, 'audio' | 'scope'> & { trace: FromWorker['scope'] }>({
-    stats: { current: {}, meter: null, seconds: 0 }, faults: [], damage: {}, error: null, speed: 1, trace: [],
+    stats: { current: {}, state: {}, meter: null, seconds: 0 }, faults: [], damage: {}, error: null, speed: 1, trace: [],
   });
   const [sound, setSound] = useState(false);
   const [volume, setVolume] = useState(0.25);

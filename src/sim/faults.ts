@@ -1,11 +1,12 @@
 // 失敗の検出と、初心者向けの段階的な解説
-import { netsOf } from '../board/netlist';
+import { bjtNets, netsOf } from '../board/netlist';
 import type { Part } from '../board/model';
-import { AMP_MODEL, BJT_MAX, isOffBoard, LED_MODEL, MOTOR_MAX_AMPS, partType, PHOTO_MAX, RESISTOR_WATTS } from '../parts/catalog';
+import { AMP_MODEL, bjtMax, DIODE_MODEL, HC595_MODEL, isOffBoard, L293_MODEL, LED_MODEL, partType, RELAY_MODEL, PHOTO_MAX, RESISTOR_WATTS } from '../parts/catalog';
 
 export type FaultCode =
   | 'short' | 'led-reverse' | 'led-overcurrent' | 'resistor-power' | 'cap-reverse' | 'cap-overvoltage'
-  | 'motor-overcurrent' | 'bjt-pins' | 'bjt-rating' | 'ic-reversed' | 'ic-undervoltage' | 'same-row' | 'open';
+  | 'motor-overcurrent' | 'bjt-pins' | 'bjt-rating' | 'ic-reversed' | 'ic-undervoltage' | 'same-row' | 'open'
+  | 'diode-overcurrent' | 'buzzer-reverse' | 'relay-undervoltage' | 'relay-overvoltage' | 'chip-reversed' | 'chip-voltage' | 'chip-overcurrent';
 
 export interface Fault {
   code: FaultCode;
@@ -22,11 +23,18 @@ const TEXT: Record<FaultCode, [string, string, string]> = {
   short: ['電源がショートしています', '電池の＋と−が、抵抗などをほとんど通らずにつながっています。大きな電流が流れ、電池や線が熱くなります。', '電源を切り、＋レールと−レールを直接つないでいる線や、同じ列に挿した線がないか確認してください。'],
   'led-reverse': ['LEDが逆向きです', 'LEDは＋(アノード、長い足)から−(カソード、短い足)の向きにしか電流が流れません。', 'LEDの足を入れ替えて、「＋」の印がある足を電池の＋側にしてください。'],
   'led-overcurrent': ['LEDに電流が流れすぎています', 'LEDは自分で電流を制限できません。直列の抵抗がないか、小さすぎます。定格は20mAです。', 'LEDと直列に抵抗を入れてください。3Vなら51Ω、4.5Vなら160Ω以上が目安です。'],
-  'motor-overcurrent': ['モーターに電流が流れすぎています', 'このモーターは1.5V用です。電圧が高いと大きな電流が流れ、モーターや電池が熱くなります。', '電池を単3×1本(1.5V)にするか、本数を減らしてください。'],
+  'motor-overcurrent': ['モーターに電流が流れすぎています', 'モーターの電圧(1.5V用、3V用)に対して、電源の電圧が高すぎます。大きな電流が流れ、モーターや電池が熱くなります。', '1.5V用には単3×1本、3V用には単3×2本を使うなど、電源の電圧を下げてください。'],
+  'diode-overcurrent': ['ダイオードに電流が流れすぎています', 'ダイオードは順方向ではほとんど電流を妨げません。1N4007に流せるのは1Aまでです。', 'ダイオードと直列に、抵抗やモーターなどの負荷を入れてください。'],
+  'buzzer-reverse': ['ブザーが逆向きです', '電池で鳴るブザーは中に発振回路が入っていて、＋と−の向きが決まっています。', 'ブザーの足を入れ替えて、「＋」の足を電池の＋側にしてください。'],
+  'relay-undervoltage': ['リレーのコイルの電圧が足りません', `5V用のリレーは、コイルに${RELAY_MODEL.onVolts}V以上かけないと切り替わりません。`, '電源の電圧を上げるか、コイルと直列に入っている抵抗などを外してください。'],
+  'relay-overvoltage': ['リレーのコイルの電圧が高すぎます', '5V用のコイルに高い電圧をかけると、電流が増えてコイルが熱くなります。', '電源の電圧を5V前後まで下げてください。'],
+  'chip-reversed': ['ICの電源が逆向きです', 'ICは切り欠き(丸印)の向きで足の番号が決まります。180度逆に挿すと、電源が違う足に加わります。', 'ICを選んで「回転」を押し、向きを入れ替えてください。1番ピンは丸印のそばです。'],
+  'chip-voltage': ['ICの電源電圧が範囲を外れています', '16番ピンの電圧の範囲は、74HC595が2〜6V、L293Dが4.5〜7Vです。', '16番ピンには5V前後をつないでください。L293Dのモーター用の電源は8番ピンにつなぎます。'],
+  'chip-overcurrent': ['ICの出力に電流が流れすぎています', '1本の足から出せる電流には限りがあります。目安は74HC595が35mA、L293Dが600mAです。', '出力の先に抵抗を入れるか、モーターを小さいものに替えてください。'],
   'resistor-power': ['抵抗が定格の1/4Wを超えています', '抵抗にかかる電圧が大きく、消費電力(電圧×電流)が0.25Wを超えて発熱しています。', '抵抗値を大きくするか、抵抗を電源に直接つながないようにしてください。'],
   'cap-reverse': ['電解コンデンサが逆向きです', '電解コンデンサには極性があります。逆向きに電圧をかけると内部が壊れ、破裂することもあります。', '「−」の帯がある足を、電圧の低い側(−側)につないでください。'],
   'cap-overvoltage': ['コンデンサの耐圧を超えています', '表示の耐圧より高い電圧がかかると、内部の絶縁が壊れます。', '電源電圧を下げるか、耐圧の高いコンデンサを使ってください。'],
-  'bjt-pins': ['トランジスタの足の向きが違うようです', 'コレクタとエミッタの電圧が逆になっています。平らな面を正面にして、左から E・C・B です。', '足の順番を確認し、NPNはエミッタを−側、PNPはエミッタを＋側につないでください。'],
+  'bjt-pins': ['トランジスタの足の向きが違うようです', 'コレクタとエミッタの電圧が逆になっています。平らな面を正面にして、左から、2SC1815と2SA1015は E・C・B、PN2222Aは E・B・C です。', '足の順番を確認し、NPNはエミッタを−側、PNPはエミッタを＋側につないでください。'],
   'bjt-rating': ['トランジスタの最大定格を超えています', 'ベースに抵抗を入れずに電圧をかけるなど、流してよい電流やかけてよい電圧を超えています。', 'ベースには必ず抵抗(10kΩなど)を入れ、コレクタにも負荷の抵抗を入れてください。'],
   'ic-reversed': ['LM386が逆向きに挿さっています', 'ICは切り欠き(丸印)の向きで足の番号が決まります。180度逆に挿すと、電源が違う足に加わります。', 'ICを選んで「回転」を押し、向きを入れ替えてください。1番ピンは丸印のそばです。'],
   'ic-undervoltage': ['LM386の電源電圧が足りません', `LM386は${AMP_MODEL.minVolts}V以上の電源が必要です。足りないと正しく増幅できません。`, '4.5Vの電池ボックスを使うか、電池ボックスを直列につないで電圧を上げてください。'],
@@ -40,6 +48,8 @@ interface Probe {
   voltageAt(net: string): number;
   currentOf(id: string): number;
   baseCurrentOf(id: string): number;
+  /** リレーが吸い付いているか */
+  isOn(id: string): boolean;
 }
 
 /** どれくらい続いたら壊れるか(秒) */
@@ -95,11 +105,31 @@ export class FaultMonitor {
           this.strain('short', p.id, i > 1 && !motor, dt, false);
           break;
         }
-        case 'motor': this.strain('motor-overcurrent', p.id, i > MOTOR_MAX_AMPS, dt, false); break;
+        case 'motor': this.strain('motor-overcurrent', p.id, i > t.rating!, dt, false); break;
         case 'led':
           if (v[1] - v[0] > 1) this.report('led-reverse', p.id);
           this.strain('led-overcurrent', p.id, probe.currentOf(p.id) > LED_MODEL.maxAmps, dt);
           break;
+        case 'rgbled': this.strain('led-overcurrent', p.id, [...'rgb'].some((c) => probe.currentOf(`${p.id}:${c}`) > LED_MODEL.maxAmps), dt); break;
+        case 'diode': this.strain('diode-overcurrent', p.id, i > DIODE_MODEL.maxAmps, dt); break;
+        case 'buzzer': if (v[1] - v[0] > 1) this.report('buzzer-reverse', p.id); break;
+        case 'relay': {
+          const coil = Math.abs(v[0] - v[1]);
+          if (coil > 1 && coil < RELAY_MODEL.onVolts && !probe.isOn(p.id)) this.report('relay-undervoltage', p.id);
+          this.strain('relay-overvoltage', p.id, coil > RELAY_MODEL.maxVolts, dt, false);
+          break;
+        }
+        case 'hc595':
+        case 'l293d': {
+          const model = t.kind === 'hc595' ? HC595_MODEL : L293_MODEL;
+          const supply = v[15] - v[t.kind === 'hc595' ? 7 : 3];
+          if (supply < -0.5) this.report('chip-reversed', p.id);
+          else if (supply > 0.5 && supply < model.minVolts - 0.2) this.report('chip-voltage', p.id);
+          this.strain('chip-reversed', p.id, supply < -1, dt);
+          this.strain('chip-voltage', p.id, supply > model.maxVolts || (t.kind === 'l293d' && v[7] - v[3] > L293_MODEL.maxMotorVolts), dt);
+          this.strain('chip-overcurrent', p.id, Array.from({ length: 9 }, (_, k) => Math.abs(probe.currentOf(`${p.id}:o${k}`))).some((x) => x > model.maxAmps), dt, false);
+          break;
+        }
         case 'resistor': this.strain('resistor-power', p.id, i * i * t.value > RESISTOR_WATTS, dt); break;
         case 'ecap':
           this.strain('cap-reverse', p.id, v[0] - v[1] < -1, dt);
@@ -108,12 +138,14 @@ export class FaultMonitor {
         case 'npn':
         case 'pnp': {
           const s = t.kind === 'pnp' ? -1 : 1;
-          const [e, c, b] = v;
+          const nets = bjtNets(p);
+          const [e, c, b] = [nets.e, nets.c, nets.b].map((n) => probe.voltageAt(n));
+          const max = bjtMax(p.type);
           const vce = s * (c - e);
           const veb = s * (e - b);
           const ib = Math.abs(probe.baseCurrentOf(p.id));
           if (vce < -0.5) this.report('bjt-pins', p.id);
-          this.strain('bjt-rating', p.id, i > BJT_MAX.ic || ib > BJT_MAX.ib || vce > BJT_MAX.vce || veb > BJT_MAX.veb || i * Math.abs(vce) > BJT_MAX.watts, dt);
+          this.strain('bjt-rating', p.id, i > max.ic || ib > max.ib || vce > max.vce || veb > max.veb || i * Math.abs(vce) > max.watts, dt);
           break;
         }
         case 'photo': this.strain('bjt-rating', p.id, v[1] - v[0] > PHOTO_MAX.vec || i > PHOTO_MAX.amps, dt); break;
@@ -149,7 +181,7 @@ export class FaultMonitor {
   }
 }
 
-const TWO_TERMINAL = ['resistor', 'led', 'ecap', 'ccap', 'photo', 'speaker', 'coil', 'motor'];
+const TWO_TERMINAL = ['resistor', 'led', 'ecap', 'ccap', 'photo', 'speaker', 'coil', 'motor', 'diode', 'ldr', 'thermistor', 'tilt', 'buzzer', 'passivebuzzer'];
 
 export function wiringFaults(parts: Part[], power: boolean): Fault[] {
   const out: Fault[] = [];

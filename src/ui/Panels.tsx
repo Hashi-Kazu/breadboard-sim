@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { holeName } from '../board/holes';
 import type { Part, Settings } from '../board/model';
-import { DEFAULT_LUX, DEFAULT_POSITION } from '../board/netlist';
+import { DEFAULT_CELSIUS, DEFAULT_LUX, DEFAULT_POSITION } from '../board/netlist';
 import { coilValues, DEFAULT_COIL, WIRE_METERS } from '../parts/coil';
-import { partType } from '../parts/catalog';
+import { ldrOhms, partType, thermistorOhms } from '../parts/catalog';
 import type { Fault } from '../sim/faults';
 import type { SignalInput } from '../sim/worker';
 import { judgeStep, TASKS, type Judgement, type Task } from '../tasks/judge';
@@ -58,7 +58,17 @@ export function Inspector({ part, amps, onChange, onReplace }: {
           {Math.round((s.position ?? DEFAULT_POSITION) * 100)}%
         </label>
       )}
-      {t.kind === 'photo' && (
+      {t.kind === 'tilt' && <button onClick={() => onChange({ on: !s.on })}>{s.on ? 'まっすぐにする(ON)' : '傾ける(OFF)'}</button>}
+      {t.kind === 'relay' && <p>コイルに約4V以上かかると、COMのつなぎ先がNCからNOに切り替わります。</p>}
+      {t.kind === 'thermistor' && (
+        <label>
+          温度
+          <input type="range" min={-20} max={100} step={1} value={s.celsius ?? DEFAULT_CELSIUS} onChange={(e) => onChange({ celsius: Number(e.target.value) })} />
+          {s.celsius ?? DEFAULT_CELSIUS} ℃(約{(thermistorOhms(s.celsius ?? DEFAULT_CELSIUS) / 1000).toFixed(1)}kΩ)
+        </label>
+      )}
+      {t.kind === 'ldr' && <p>今の抵抗: 約{(ldrOhms(s.lux ?? DEFAULT_LUX) / 1000).toFixed(1)}kΩ</p>}
+      {(t.kind === 'photo' || t.kind === 'ldr') && (
         <label>
           明るさ
           <input type="range" min={0} max={1000} step={10} value={s.lux ?? DEFAULT_LUX} onChange={(e) => onChange({ lux: Number(e.target.value) })} />
@@ -79,7 +89,7 @@ export function Inspector({ part, amps, onChange, onReplace }: {
           </p>
         </>
       )}
-      {amps !== undefined && ['resistor', 'led', 'speaker', 'coil', 'motor'].includes(t.kind) && <p>流れている電流: 約{(Math.abs(amps) * 1000).toFixed(2)} mA</p>}
+      {amps !== undefined && ['resistor', 'led', 'speaker', 'coil', 'motor', 'diode', 'buzzer', 'ldr', 'thermistor'].includes(t.kind) && <p>流れている電流: 約{(Math.abs(amps) * 1000).toFixed(2)} mA</p>}
       {t.kind === 'motor' && amps !== undefined && <p>{Math.abs(amps) <= 0.05 ? '止まっています' : amps > 0 ? '右回りに回転中' : '左回りに回転中'}</p>}
     </section>
   );

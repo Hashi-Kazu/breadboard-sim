@@ -1,6 +1,6 @@
 // すぐに試せる見本回路。電源ラインは上が＋、下が−の1列ずつで組む
 import { switchBoard, type BoardState, type Part, type Settings } from './board/model';
-import { LED_COLORS, type LedColor } from './parts/catalog';
+import { CLEAR_COLORS, type LedColor } from './parts/catalog';
 
 export interface Sample {
   id: string;
@@ -13,10 +13,7 @@ export interface Sample {
 function circuit(...list: [type: string, legs: string[], settings?: Settings][]): Part[] {
   return list.map(([type, legs, settings], i) => ({ id: `s${i + 1}`, type, legs, ...(settings ? { settings } : {}) }));
 }
-const randomColor = (): LedColor => {
-  const colors = Object.keys(LED_COLORS) as LedColor[];
-  return colors[Math.floor(Math.random() * colors.length)];
-};
+const randomColor = (): LedColor => CLEAR_COLORS[Math.floor(Math.random() * CLEAR_COLORS.length)];
 
 export const SAMPLES: Sample[] = [
   {

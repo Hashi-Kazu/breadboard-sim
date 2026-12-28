@@ -1,9 +1,9 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { BOARDS, colX, connectedHoles, hole, isBread, isInnerRail, nearestHole, PITCH, RAIL_HOLES, railX, ROWS, TRAY, universalY, visibleHoles, type BoardKind } from '../board/holes';
+import { BOARDS, colX, connectedHoles, hole, isBread, isInnerRail, nearestHole, PITCH, RAIL_HALF, railHoles, railX, RAILS, ROWS, TRAY, universalY, visibleHoles, type BoardKind } from '../board/holes';
 import type { Part } from '../board/model';
 import { DEFAULT_POSITION } from '../board/netlist';
 import { colorBands } from '../parts/colorCode';
-import { isOffBoard, LED_COLORS, ledColorOf, partType } from '../parts/catalog';
+import { BUZZER_MODEL, isDip, isOffBoard, LED_COLORS, ledBrightness, ledColorOf, partType } from '../parts/catalog';
 
 export type ProbeColor = 'red' | 'black' | 'ch1' | 'ch2';
 export const PROBE_COLORS: Record<ProbeColor, string> = { red: '#d62828', black: '#111111', ch1: '#e0a800', ch2: '#0aa5b5' };
@@ -20,6 +20,8 @@ interface Props {
   brightness: Record<string, number>;
   /** 部品に流れる電流(モーターの回る向きと速さに使う) */
   currents: Record<string, number>;
+  /** リレーの切り替わりと、ICの出力の状態 */
+  states: Record<string, number>;
   /** 電流アニメーションを出すときの部品ごとの電流 */
   flow: Record<string, number> | null;
   /** これから挿す足の穴。null は、そこには置けないことを表す */
@@ -83,7 +85,7 @@ export default function Board(props: Props) {
     const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (direction) {
       e.preventDefault();
-      const from = cursor ?? selectedHole ? hole((cursor ?? selectedHole)!) : null;
+      const from = cursor ?? selectedHole ? hole((cursor ?? selectedHole)!, kind) : null;
       let best = from ? null : holes[0];
       let bestScore = Infinity;
       if (from)
@@ -112,8 +114,8 @@ export default function Board(props: Props) {
     if (e.pointerType !== 'touch' || props.aiming) return null;
     const p = svgPoint(svgRef.current!, e.clientX, e.clientY);
     for (const part of parts) {
-      if (part.type === 'lm386') continue;
-      const i = part.legs.findIndex((l) => Math.hypot(hole(l).x - p.x, hole(l).y - p.y) < 10);
+      if (isDip(partType(part.type).kind)) continue;
+      const i = part.legs.findIndex((l) => Math.hypot(hole(l, kind).x - p.x, hole(l, kind).y - p.y) < 10);
       if (i >= 0) return `${part.id}:${i}`;
     }
     return null;
@@ -187,9 +189,9 @@ export default function Board(props: Props) {
     else if (s.drag.kind === 'probe' && near) props.onMoveProbe(s.drag.probe, near.id);
   };
 
-  const highlighted = new Set(selectedHole ? connectedHoles(selectedHole) : []);
+  const highlighted = new Set(selectedHole ? connectedHoles(selectedHole, kind) : []);
   const legPoint = (part: Part, i: number): Point => {
-    const h = hole(part.legs[i]);
+    const h = hole(part.legs[i], kind);
     const d = ghost?.drag;
     if (d?.kind === 'leg' && d.id === part.id && d.leg === i) return { x: ghost!.x, y: ghost!.y };
     const board = !isOffBoard(partType(part.type).kind);
@@ -223,7 +225,7 @@ export default function Board(props: Props) {
       const moving = ghost?.drag.kind === 'part' && ghost.drag.id === part.id;
       const x = slot.x + (moving ? ghost!.dx : 0);
       const y = slot.y + (moving ? ghost!.dy : 0);
-      const name = t.kind === 'battery' ? `単3×${t.value} ${t.value * 1.5}V` : t.kind === 'speaker' ? 'スピーカー8Ω' : t.kind === 'jack' ? 'ミニジャック' : t.kind === 'motor' ? 'モーター' : 'コイル';
+      const name = t.kind === 'battery' ? (part.type === 'bat9v' ? '9V電池' : `単3×${t.value} ${t.value * 1.5}V`) : t.kind === 'speaker' ? 'スピーカー8Ω' : t.kind === 'jack' ? 'ミニジャック' : t.kind === 'motor' ? (part.type === 'motor3v' ? 'モーター3V' : 'モーター') : 'コイル';
       const current = props.currents[part.id] ?? 0;
       // 左端の穴へ縦に長く下ろす線は、行の名前(a〜j)に重ならないよう、穴のすぐ左を通す
       const lead = (p: Point, dy: number) =>
@@ -252,7 +254,7 @@ export default function Board(props: Props) {
               <circle r={3} fill="#333" />
             </g>
           )}
-          <text x={x + (t.kind === 'motor' ? 67 : 50)} y={y + 27} textAnchor="middle" className="battery-text">{name}</text>
+          <text x={x + (t.kind === 'motor' ? 67 : 50)} y={y + 27} textAnchor="middle" className="battery-text" style={name.length > 5 && t.kind === 'motor' ? { fontSize: 10.5 } : undefined}>{name}</text>
           <text x={x + 101} y={y + 17} textAnchor="middle" className="battery-text">{t.pins[0] === '＋' ? '＋' : '1'}</text>
           <text x={x + 101} y={y + 39} textAnchor="middle" className="battery-text">{t.pins[0] === '＋' ? '−' : '2'}</text>
           <title>{`${t.label}(上の線が「${t.pins[0]}」、下の線が「${t.pins[1]}」)`}</title>
@@ -349,8 +351,8 @@ export default function Board(props: Props) {
           <>
             {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={center.x} y2={center.y} className="metal" />)}
             <rect x={center.x - 19} y={center.y - 10} width={38} height={20} rx={6} fill="#22252a" stroke="#000" />
-            <text x={center.x} y={center.y + 4} textAnchor="middle" className="tiny">{t.kind === 'npn' ? 'C1815' : 'A1015'}</text>
-            {['E', 'C', 'B'].map((pin, i) => (
+            <text x={center.x} y={center.y + 4} textAnchor="middle" className="tiny">{part.type === 'pn2222' ? 'PN2222' : t.kind === 'npn' ? 'C1815' : 'A1015'}</text>
+            {t.pins.map((pin, i) => (
               <text key={pin} x={points[i].x - nx * 13} y={points[i].y - ny * 13 + 3} textAnchor="middle" className="polarity">{pin}</text>
             ))}
             {part.damaged && <text x={center.x} y={center.y + 7} textAnchor="middle" className="broken">✕</text>}
@@ -358,7 +360,11 @@ export default function Board(props: Props) {
           </>
         );
       }
-      case 'ic386': {
+      case 'ic386':
+      case 'hc595':
+      case 'l293d': {
+        const name = part.type === 'lm386' ? 'LM386' : t.label.replace('IC ', '');
+        const bits = t.kind === 'hc595' ? (props.states[part.id] ?? 0) : null;
         const xs = points.map((p) => p.x);
         const ys = points.map((p) => p.y);
         const left = Math.min(...xs);
@@ -370,11 +376,105 @@ export default function Board(props: Props) {
           <>
             {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={p.x} y2={(top + bottom) / 2} className="metal" />)}
             <rect x={left - 8} y={top + 7} width={right - left + 16} height={bottom - top - 14} rx={3} fill={part.damaged ? '#4a2a2a' : '#22252a'} />
-            <text x={(left + right) / 2} y={(top + bottom) / 2 + 4} textAnchor="middle" className="tiny">LM386</text>
+            <text x={(left + right) / 2} y={(top + bottom) / 2 + 4} textAnchor="middle" className="tiny">{name}</text>
             <circle cx={one.x} cy={one.y + (one.y > (top + bottom) / 2 ? -11 : 11)} r={2.5} fill="#fff" />
             {part.damaged && <text x={(left + right) / 2} y={(top + bottom) / 2 + 7} textAnchor="middle" className="broken">✕</text>}
-            <title>LM386(丸印のそばが1番ピン)</title>
+            {/* 出力が H の足に印を付ける(QA=15番、QB〜QH=1〜7番) */}
+            {bits !== null && [14, 0, 1, 2, 3, 4, 5, 6].map((pin, i) => (bits >> i) & 1 ? <circle key={i} cx={points[pin].x} cy={points[pin].y + (points[pin].y > (top + bottom) / 2 ? -11 : 11)} r={3} fill="#ffb703" /> : null)}
+            <title>{`${name}(丸印のそばが1番ピン)`}</title>
           </>
+        );
+      }
+      case 'rgbled': {
+        // 3色の光は、足ではなく1つの本体から出る
+        const [r, g, bl] = [...'rgb'].map((k) => (part.damaged ? 0 : ledBrightness(props.currents[`${part.id}:${k}`] ?? 0)));
+        const level = Math.max(r, g, bl);
+        const mix = `rgb(${[r, g, bl].map((x) => Math.round(255 * (level ? x / level : 0))).join(' ')})`;
+        return (
+          <g data-testid="rgbled" data-rgb={[r, g, bl].map((x) => x.toFixed(2)).join()}>
+            {stems}
+            <circle cx={c.x} cy={c.y} r={11 + 30 * level ** 3} fill={mix} opacity={level > 0 ? 0.15 + 0.4 * level ** 2 : 0} pointerEvents="none" />
+            <circle cx={c.x} cy={c.y} r={11} fill={part.damaged ? '#222' : level > 0.02 ? mix : '#eef2f4'} stroke="#3a3f46" />
+            {['赤', '−', '緑', '青'].map((pin, i) => <text key={pin} x={points[i].x - nx * 15} y={points[i].y - ny * 15 + 4} textAnchor="middle" className="pin halo">{pin}</text>)}
+            {broken}
+            <title>RGB LED(−は共通のカソード。いちばん長い足)</title>
+          </g>
+        );
+      }
+      case 'diode': {
+        const w = Math.min(28, Math.max(12, len - 14));
+        return (
+          <>
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="metal" />
+            <g transform={`translate(${mx} ${my}) rotate(${angle})`}>
+              <rect x={-w / 2} y={-6} width={w} height={12} rx={2} fill="#22252a" />
+              <rect x={w / 2 - 6} y={-6} width={3.5} height={12} fill="#d5dade" />
+            </g>
+            {broken}
+            <Flow from={a} to={b} amps={amps} />
+            <title>{`${t.label}: 帯のない側から、帯のある側へ流れます`}</title>
+          </>
+        );
+      }
+      case 'ldr':
+        return (
+          <>
+            {stems}
+            <circle cx={c.x} cy={c.y} r={11} fill="#e9c9a0" stroke="#8a5a2b" />
+            <path d={`M${c.x - 7} ${c.y - 4} h12 v4 h-10 v4 h12`} fill="none" stroke="#b03a2e" strokeWidth={1.8} />
+            <title>{t.label}</title>
+          </>
+        );
+      case 'thermistor':
+        return (
+          <>
+            {stems}
+            <circle cx={c.x} cy={c.y} r={8} fill="#22252a" />
+            <text x={c.x} y={c.y + 3} textAnchor="middle" className="tiny">℃</text>
+            <title>{t.label}</title>
+          </>
+        );
+      case 'tilt':
+        return (
+          <>
+            {stems}
+            <g transform={`translate(${c.x} ${c.y}) rotate(${part.settings?.on ? 60 : 0})`}>
+              <rect x={-8} y={-15} width={16} height={24} rx={4} fill="#2b2f36" stroke="#0f1114" />
+              <circle cx={0} cy={part.settings?.on ? -9 : 3} r={4} fill="#c9d1d8" />
+            </g>
+            <title>傾きスイッチ(まっすぐならON、傾けるとOFF。クリックで傾けます)</title>
+          </>
+        );
+      case 'buzzer':
+      case 'passivebuzzer': {
+        const ringing = t.kind === 'buzzer' && (props.currents[part.id] ?? 0) >= BUZZER_MODEL.minAmps;
+        return (
+          <g data-testid="buzzer" data-ringing={ringing}>
+            {stems}
+            <circle cx={c.x} cy={c.y} r={14} fill="#22252a" stroke="#000" />
+            <circle cx={c.x} cy={c.y} r={3} fill="#5d666e" />
+            {ringing && [18, 23].map((q) => <circle key={q} cx={c.x} cy={c.y} r={q} className="ring" />)}
+            <text x={a.x + (a.x - b.x) * 0.9} y={a.y + (a.y - b.y) * 0.9 + 4} textAnchor="middle" className="polarity halo">＋</text>
+            {broken}
+            <title>{t.label}</title>
+          </g>
+        );
+      }
+      case 'relay': {
+        const on = !!props.states[part.id];
+        const center = points[2];
+        return (
+          <g data-testid="relay" data-on={on}>
+            {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={p.x + nx * 14} y2={p.y + ny * 14} className="metal" />)}
+            <g transform={`translate(${center.x + nx * 27} ${center.y + ny * 27}) rotate(${angle})`}>
+              <rect x={-42} y={-15} width={84} height={30} rx={3} fill="#2f6fbd" stroke="#1b4478" />
+              <text x={-21} y={9} textAnchor="middle" className="tiny">リレー</text>
+              <path d={`M0 9 L${on ? 32 : 16} -7`} stroke="#fff" strokeWidth={2.5} />
+              {[[0, 9], [16, -9], [32, -9]].map(([x, y]) => <circle key={x} cx={x} cy={y} r={2.2} fill="#ffe066" />)}
+            </g>
+            {['1', '2', 'C', 'NC', 'NO'].map((pin, i) => <text key={pin} x={points[i].x - nx * 15} y={points[i].y - ny * 15 + 3} textAnchor="middle" className="pin halo">{pin}</text>)}
+            <title>{`5Vリレー(COMは${on ? 'NO' : 'NC'}とつながっています)`}</title>
+          </g>
         );
       }
       case 'tact':
@@ -473,14 +573,24 @@ export default function Board(props: Props) {
         <>
           <rect x={TRAY} y={4} width={width - TRAY - 4} height={height - 8} rx={8} fill="#f1efe6" />
           <rect x={TRAY} y={152} width={width - TRAY - 4} height={16} fill="#d8d5c8" />
-          {([['T+', 10], ['T-', 46], ['B+', 274], ['B-', 310]] as const).filter(([rail]) => !single || !isInnerRail(rail)).map(([rail, y]) => (
-            <g key={rail}>
-              <line x1={railX(1) - PITCH} x2={railX(RAIL_HOLES) + PITCH} y1={y} y2={y} stroke={rail[1] === '+' ? '#d62828' : '#1d4ed8'} strokeWidth={1.5} />
-              <text x={TRAY + 6} y={hole(`${rail}1`).y + 4} className="label">{rail[1] === '+' ? '＋' : '−'}</text>
-            </g>
-          ))}
+          {RAILS.filter((rail) => !single || !isInnerRail(rail)).map((rail) => {
+            const y = hole(`${rail}1`, kind).y;
+            const total = railHoles(kind);
+            // 線は穴の外側に引く。830穴のボードは、中央で切れている所が電気的な切れ目
+            const lineY = y + (y === 20 || y === 284 ? -10 : 10);
+            const spans = total > RAIL_HALF ? [[1, RAIL_HALF], [RAIL_HALF + 1, total]] : [[1, total]];
+            const ends = total > RAIL_HALF ? 6 : PITCH;
+            return (
+              <g key={rail}>
+                {spans.map(([from, to]) => (
+                  <line key={from} data-rail-line={rail} x1={railX(from, kind) - ends} x2={railX(to, kind) + ends} y1={lineY} y2={lineY} stroke={rail[1] === '+' ? '#d62828' : '#1d4ed8'} strokeWidth={1.5} />
+                ))}
+                <text x={TRAY + 6} y={y + 4} className="label">{rail[1] === '+' ? '＋' : '−'}</text>
+              </g>
+            );
+          })}
           {ROWS.map((r) => (
-            <text key={r} x={TRAY + 8} y={hole(`${r}1`).y + 4} className="label">{r}</text>
+            <text key={r} x={TRAY + 8} y={hole(`${r}1`, kind).y + 4} className="label">{r}</text>
           ))}
           {Array.from({ length: cols }, (_, i) => i + 1)
             .filter((n) => n === 1 || n % 5 === 0)
@@ -504,9 +614,9 @@ export default function Board(props: Props) {
       ))}
 
       {props.preview && (props.preview.legs ?? [props.preview.at]).map((id) => (
-        <circle key={id} cx={hole(id).x} cy={hole(id).y} r={7} className={props.preview!.legs ? 'preview' : 'preview blocked'} />
+        <circle key={id} cx={hole(id, kind).x} cy={hole(id, kind).y} r={7} className={props.preview!.legs ? 'preview' : 'preview blocked'} />
       ))}
-      {cursor && <rect x={hole(cursor).x - 8} y={hole(cursor).y - 8} width={16} height={16} rx={3} className="cursor" />}
+      {cursor && <rect x={hole(cursor, kind).x - 8} y={hole(cursor, kind).y - 8} width={16} height={16} rx={3} className="cursor" />}
 
       {parts.map((part, index) => (
         <g key={part.id} data-part={part.id} data-type={part.type} className={`part${part.id === selectedPart ? ' selected' : ''}`}>
@@ -519,14 +629,14 @@ export default function Board(props: Props) {
         <g key={part.id} data-legs-of={part.type} className={part.id === selectedPart ? 'selected' : undefined}>
           {part.legs.map((_, i) => {
             const p = legPoint(part, i);
-            const ic = part.type === 'lm386';
+            const ic = isDip(partType(part.type).kind);
             return <circle key={i} data-leg={ic ? undefined : `${part.id}:${i}`} cx={p.x} cy={p.y} r={6.5} className="leg" pointerEvents={ic ? 'none' : undefined} />;
           })}
         </g>
       ))}
 
       {(Object.entries(probes) as [ProbeColor, string][]).map(([color, at]) => {
-        const h = hole(at);
+        const h = hole(at, kind);
         const dragging = ghost?.drag.kind === 'probe' && ghost.drag.probe === color;
         const x = dragging ? ghost!.x : h.x;
         const y = dragging ? ghost!.y : h.y;

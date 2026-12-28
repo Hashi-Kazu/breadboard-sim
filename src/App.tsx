@@ -233,7 +233,8 @@ export default function App() {
     const { width, height, top } = BOARDS[kind];
     const resize = () => {
       if (window.innerWidth <= 760) return setAutoZoom(1);
-      setAutoZoom(Math.max(1.2, Math.min(1.6, (el.clientWidth - 2) / width, (window.innerHeight - 150) / (height + top))));
+      // 830穴のボードは横に長いので、小さくしても全体を見せる。穴が押しにくくなるほどは縮めない
+      setAutoZoom(Math.max(kind === 'wide' ? 0.8 : 1.2, Math.min(1.6, (el.clientWidth - 2) / width, (window.innerHeight - 150) / (height + top))));
     };
     resize();
     const watch = new ResizeObserver(resize);
@@ -356,7 +357,7 @@ export default function App() {
               if (scroll.current) scroll.current.scrollLeft = 0;
             }}
           >
-            {(Object.keys(BOARDS) as BoardKind[]).filter((k) => k !== 'wide' || kind === 'wide' || state.shelf?.wide).map((k) => <option key={k} value={k}>{BOARDS[k].label}</option>)}
+            {(Object.keys(BOARDS) as BoardKind[]).map((k) => <option key={k} value={k}>{BOARDS[k].label}</option>)}
           </select>
         </label>
         <div className="group end">
@@ -385,7 +386,7 @@ export default function App() {
             部品の数を制限する
           </label>
           <label title={usesInnerRail(state.parts) ? '上の−か下の＋の列に部品があるため、切り替えられません' : ''}>
-            <input type="checkbox" checked={single} disabled={universal || usesInnerRail(state.parts)} onChange={(e) => apply({ ...state, singleRail: e.target.checked })} />
+            <input type="checkbox" checked={single} disabled={kind !== 'bread' || usesInnerRail(state.parts)} onChange={(e) => apply({ ...state, singleRail: e.target.checked })} />
             電源ラインを上下1列にする
           </label>
         </div>
@@ -457,6 +458,7 @@ export default function App() {
                   probes={shown}
                   brightness={brightness}
                   currents={power ? sim.stats.current : {}}
+                  states={power ? sim.stats.state : {}}
                   flow={power && flowOn ? sim.stats.current : null}
                   preview={preview}
                   aiming={aiming}
@@ -464,7 +466,7 @@ export default function App() {
                   onTapHole={tapHole}
                   onTapPart={(id, body) => {
                     const part = state.parts.find((p) => p.id === id);
-                    if (body && part?.type === 'slide') change(id, { on: !part.settings?.on });
+                    if (body && (part?.type === 'slide' || part?.type === 'tilt')) change(id, { on: !part.settings?.on });
                     setSelectedPart(id);
                     setSelectedHole(null);
                     setWiring(null);
@@ -562,7 +564,7 @@ export default function App() {
               )}
             </section>
 
-            {(has('speaker') || has('jack') || has('coil')) && (
+            {['speaker', 'jack', 'coil', 'buzzer', 'passivebuzzer'].some(has) && (
               <section className="panel" aria-label="音">
                 <button aria-pressed={sim.sound} onClick={sim.toggleSound}>音 {sim.sound ? 'ON' : 'OFF'}</button>
                 <label>

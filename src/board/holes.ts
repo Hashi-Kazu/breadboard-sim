@@ -1,12 +1,16 @@
-// ブレッドボード(横23列×縦10行と、20穴×4本の電源ライン)とユニバーサル基板の、穴の位置と内部接続
+// ブレッドボード(23列と、830穴の63列)とユニバーサル基板の、穴の位置と内部接続
+
+export type BoardKind = 'bread' | 'wide' | 'u15x15' | 'u25x15' | 'u15x25' | 'u30x25';
 
 export const PITCH = 16;
 export const COLS = 23;
-/** 以前の大きさ。23列に収まらない回路が残っているときだけ使う */
 const WIDE_COLS = 63;
 /** 電源ライン1本の穴数。5穴ずつの組を1列あけて並べると、ちょうど23列分になる */
 export const RAIL_HOLES = 20;
-export const railX = (n: number) => colX(n - 1 + Math.floor((n - 1) / 5));
+export const railX = (n: number, kind: BoardKind = 'bread') => colX(n - 1 + Math.floor((n - 1) / 5) + (kind === 'wide' ? 2 : 0));
+/** 830穴のボードは電源ラインが50穴ずつで、3列目から始まり、中央(25番と26番の間)で左右に分かれている */
+export const railHoles = (kind: BoardKind) => (kind === 'wide' ? 50 : RAIL_HOLES);
+export const RAIL_HALF = 25;
 export const ROWS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'] as const;
 export const RAILS = ['T+', 'T-', 'B+', 'B-'] as const;
 
@@ -24,6 +28,9 @@ const ROW_Y: Record<string, number> = {
   'B+': 284, 'B-': 300,
 };
 
+/** 830穴のボードは、上下とも −(青)が上、＋(赤)が下 */
+const WIDE_ROW_Y: Record<string, number> = { ...ROW_Y, 'T-': 20, 'T+': 36, 'B-': 284, 'B+': 300 };
+
 export const HEIGHT = 320;
 
 export interface Hole {
@@ -36,7 +43,7 @@ export interface Hole {
 
 export const colX = (col: number) => X0 + col * PITCH;
 
-const breadHoles = (cols: number): Hole[] => [
+const breadHoles = (cols: number, kind: 'bread' | 'wide'): Hole[] => [
   ...ROWS.flatMap((row, r) =>
     Array.from({ length: cols }, (_, c) => ({
       id: `${row}${c + 1}`,
@@ -46,16 +53,16 @@ const breadHoles = (cols: number): Hole[] => [
     })),
   ),
   ...RAILS.flatMap((rail) =>
-    Array.from({ length: RAIL_HOLES }, (_, i) => ({
+    Array.from({ length: railHoles(kind) }, (_, i) => ({
       id: `${rail}${i + 1}`,
-      x: railX(i + 1),
-      y: ROW_Y[rail],
-      net: rail as string,
+      x: railX(i + 1, kind),
+      y: (kind === 'wide' ? WIDE_ROW_Y : ROW_Y)[rail],
+      net: i < RAIL_HALF ? rail : `${rail}R`,
     })),
   ),
 ];
-export const HOLES = breadHoles(COLS);
-const WIDE_HOLES = breadHoles(WIDE_COLS);
+export const HOLES = breadHoles(COLS, 'bread');
+const WIDE_HOLES = breadHoles(WIDE_COLS, 'wide');
 
 // ユニバーサル基板: 穴は1つずつ独立している。番号は U(横)-(縦)
 const TOP = 44;
@@ -82,27 +89,28 @@ const perf = (cols: number, rows: number): BoardShape => ({
   label: `ユニバーサル基板 ${cols}×${rows}`, cols, rows, width: colX(cols - 1) + RIGHT, height: Math.max(HEIGHT, universalY(rows) + 24), top: 0, holes: universal(cols, rows),
 });
 /** 選べる基板。大きさは 横×縦 の穴数。キーは保存データに使うので変えない */
-export const BOARDS = {
-  bread: { label: 'ブレッドボード', cols: COLS, rows: ROWS.length, width: colX(COLS - 1) + RIGHT, height: HEIGHT, top: 28, holes: HOLES } as BoardShape,
-  wide: { label: 'ブレッドボード 63列(以前の大きさ)', cols: WIDE_COLS, rows: ROWS.length, width: colX(WIDE_COLS - 1) + RIGHT, height: HEIGHT, top: 28, holes: WIDE_HOLES } as BoardShape,
+export const BOARDS: Record<BoardKind, BoardShape> = {
+  bread: { label: 'ブレッドボード', cols: COLS, rows: ROWS.length, width: colX(COLS - 1) + RIGHT, height: HEIGHT, top: 28, holes: HOLES },
+  wide: { label: 'ブレッドボード 830穴(63列)', cols: WIDE_COLS, rows: ROWS.length, width: colX(WIDE_COLS - 1) + RIGHT, height: HEIGHT, top: 28, holes: WIDE_HOLES },
   u15x15: perf(15, 15),
   u25x15: perf(25, 15),
   u15x25: perf(15, 25),
   u30x25: perf(30, 25),
 };
-export type BoardKind = keyof typeof BOARDS;
 export const isBread = (kind: BoardKind) => kind === 'bread' || kind === 'wide';
 export const isBoardKind = (v: unknown): v is BoardKind => typeof v === 'string' && Object.hasOwn(BOARDS, v);
 
-const BY_ID = new Map([...WIDE_HOLES, ...BOARDS.u30x25.holes].map((h) => [h.id, h]));
+const byId = (holes: Hole[]) => new Map(holes.map((h) => [h.id, h]));
+const BY_ID = byId([...WIDE_HOLES, ...BOARDS.u30x25.holes]);
+const BY_KIND = Object.fromEntries(Object.entries(BOARDS).map(([k, b]) => [k, byId(b.holes)])) as Record<BoardKind, Map<string, Hole>>;
 
-export const hole = (id: string): Hole => {
-  const h = BY_ID.get(id);
+/** 電源ラインの穴の位置は基板で違うので、位置を使うときは kind を渡す。つながり(net)だけなら省略できる */
+export const hole = (id: string, kind?: BoardKind): Hole => {
+  const h = (kind && BY_KIND[kind].get(id)) ?? BY_ID.get(id);
   if (!h) throw new Error(`unknown hole: ${id}`);
   return h;
 };
-const IDS = Object.fromEntries(Object.entries(BOARDS).map(([k, b]) => [k, new Set(b.holes.map((h) => h.id))])) as Record<BoardKind, Set<string>>;
-export const isHole = (id: string, kind: BoardKind = 'bread') => IDS[kind].has(id);
+export const isHole = (id: string, kind: BoardKind = 'bread') => BY_KIND[kind].has(id);
 /** 画面に出す穴の名前 */
 export const holeName = (id: string) => id.replace(/^U(\d+)-(\d+)$/, '横$1縦$2');
 
@@ -137,8 +145,8 @@ export function nearestHole(x: number, y: number, maxDistance = PITCH, single = 
   return best;
 }
 
-export const connectedHoles = (id: string): string[] => {
-  const { net } = hole(id);
-  if (net === id) return [id];
-  return WIDE_HOLES.filter((h) => h.net === net).map((h) => h.id);
+export const connectedHoles = (id: string, kind: BoardKind = 'bread'): string[] => {
+  const { net } = hole(id, kind);
+  if (net === id) return [id]; // ユニバーサル基板の穴は独立している
+  return BOARDS[kind].holes.filter((h) => h.net === net).map((h) => h.id);
 };

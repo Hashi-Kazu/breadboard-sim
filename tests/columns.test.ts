@@ -29,15 +29,13 @@ describe('横23列のブレッドボード', () => {
       });
   });
 
-  it('23列に収まらない回路は、以前の大きさのボードでそのまま開く。片付けると消える', () => {
+  it('23列に収まらない回路は、63列のボードでそのまま開く', () => {
     const parts: Part[] = Array.from({ length: 30 }, (_, i) => ({ id: `r${i}`, type: 'r51', legs: [`a${i * 2 + 1}`, `b${i * 2 + 2}`] }));
     let s = parse(file(parts))!;
     expect(s.board).toBe('wide');
     expect(s.parts).toEqual(parts);
     s = parse(serialize(switchBoard(s, 'bread')))!;
     expect(s.shelf!.wide).toEqual(parts);
-    s = switchBoard({ ...switchBoard(s, 'wide'), parts: [] }, 'bread');
-    expect(s.shelf!.wide).toBeUndefined();
     const kept = parse(file([], { board: 'u15x15', shelf: { bread: parts } }))!;
     expect(kept.shelf!.wide).toEqual(parts);
   });

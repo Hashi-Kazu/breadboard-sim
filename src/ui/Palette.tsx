@@ -6,12 +6,14 @@ import { colorBands } from '../parts/colorCode';
 const GROUPS: { title: string; kinds: Kind[]; strip?: RegExp; columns?: 2 }[] = [
   { title: '電池', kinds: ['battery'], strip: /^電池ボックス / },
   { title: '配線', kinds: ['jumper', 'clip', 'tinwire'] },
-  { title: 'LED', kinds: ['led'], strip: /色?LED/, columns: 2 },
+  { title: 'LED', kinds: ['led', 'rgbled'], strip: /色?LED/, columns: 2 },
   { title: '抵抗', kinds: ['resistor', 'pot'], strip: /^抵抗 /, columns: 2 },
-  { title: 'スイッチ', kinds: ['tact', 'slide'], strip: /スイッチ$/ },
+  { title: 'スイッチ', kinds: ['tact', 'slide', 'tilt', 'relay'], strip: /スイッチ$/ },
   { title: 'コンデンサ', kinds: ['ecap', 'ccap'], strip: /コンデンサ/ },
-  { title: '半導体', kinds: ['npn', 'pnp', 'photo', 'ic386'], strip: /^IC / },
-  { title: '音・モーター', kinds: ['speaker', 'jack', 'coil', 'motor'] },
+  { title: '半導体', kinds: ['npn', 'pnp', 'diode', 'photo'] },
+  { title: 'センサー', kinds: ['ldr', 'thermistor'] },
+  { title: 'IC', kinds: ['ic386', 'hc595', 'l293d'], strip: /^IC / },
+  { title: '音・モーター', kinds: ['speaker', 'buzzer', 'passivebuzzer', 'jack', 'coil', 'motor'] },
 ];
 export const WIRE_KINDS: Kind[] = ['jumper', 'clip', 'tinwire'];
 
@@ -60,7 +62,31 @@ function PartIcon({ type }: { type: PartType }) {
       body = <><path d="M9 9V16M15 9V16" stroke="#8d949c" strokeWidth={1.5} /><circle cx={12} cy={6} r={5.5} fill="#cfe8ef" stroke="#4a6d7c" /></>;
       break;
     case 'ic386':
+    case 'hc595':
+    case 'l293d':
       body = <><path d="M5 2V14M10 2V14M14 2V14M19 2V14" stroke="#8d949c" strokeWidth={1.5} /><rect x={2} y={4} width={20} height={8} rx={1} fill="#22252a" /></>;
+      break;
+    case 'rgbled':
+      body = <><path d="M7 10V15M10.3 10V16M13.7 10V15M17 10V15" stroke="#8d949c" strokeWidth={1.3} /><path d="M6.5 11V6a5.5 5.5 0 0 1 11 0v5z" fill="#eef2f4" stroke="#5b656c" strokeWidth={0.8} /><circle cx={9.3} cy={7} r={1.6} fill="#e02020" /><circle cx={12} cy={4.6} r={1.6} fill="#17a34a" /><circle cx={14.7} cy={7} r={1.6} fill="#2563eb" /></>;
+      break;
+    case 'diode':
+      body = <><path d="M0 8H24" stroke="#8d949c" strokeWidth={1.5} /><rect x={6} y={4} width={12} height={8} rx={1.5} fill="#22252a" /><rect x={14} y={4} width={2} height={8} fill="#d5dade" /></>;
+      break;
+    case 'ldr':
+      body = <><path d="M9 12V16M15 12V16" stroke="#8d949c" strokeWidth={1.5} /><circle cx={12} cy={7} r={6} fill="#e9c9a0" stroke="#8a5a2b" /><path d="M8.5 5h6.5v2h-6v2h6.5" fill="none" stroke="#b03a2e" strokeWidth={1.1} /></>;
+      break;
+    case 'thermistor':
+      body = <><path d="M11 9L8 16M13 9L16 16" stroke="#8d949c" strokeWidth={1.5} /><circle cx={12} cy={6} r={4.5} fill="#22252a" /></>;
+      break;
+    case 'tilt':
+      body = <><path d="M10 12V16M14 12V16" stroke="#8d949c" strokeWidth={1.5} /><rect x={8} y={1} width={8} height={12} rx={2} fill="#2b2f36" /><circle cx={12} cy={9.5} r={2} fill="#c9d1d8" /></>;
+      break;
+    case 'relay':
+      body = <><path d="M6 12V16M12 12V16M18 12V16" stroke="#8d949c" strokeWidth={1.5} /><rect x={3} y={2} width={18} height={11} rx={1.5} fill="#2f6fbd" /></>;
+      break;
+    case 'buzzer':
+    case 'passivebuzzer':
+      body = <><circle cx={12} cy={8} r={7} fill="#22252a" /><circle cx={12} cy={8} r={1.6} fill="#8d949c" />{type.kind === 'buzzer' && <path d="M12 2.5v3M10.5 4h3" stroke="#fff" strokeWidth={1.1} />}</>;
       break;
     case 'speaker':
       body = <><circle cx={12} cy={8} r={7} fill="#4a525a" /><circle cx={12} cy={8} r={3} fill="#a9b3bb" /></>;
