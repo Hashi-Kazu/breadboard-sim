@@ -55,7 +55,7 @@ const STRING_CHANGE: Record<string, string> = {
   __proto__: null as never,
   trim: '.trim()', toUpperCase: '.toUpperCase()', toLowerCase: '.toLowerCase()'
 };
-const NO_SUPPORT = ['attachInterrupt', 'detachInterrupt', 'noInterrupts', 'interrupts', 'shiftIn', 'analogReference'];
+const NO_SUPPORT = ['attachInterrupt', 'detachInterrupt', 'noInterrupts', 'interrupts', 'shiftIn', 'analogReference', 'sprintf', 'snprintf', 'strcpy', 'strcat', 'strcmp', 'strlen', 'atoi', 'atof', 'itoa', 'dtostrf', 'memset', 'memcpy', 'pgm_read_byte', 'pgm_read_word'];
 
 interface Value { code: string; type: Type }
 interface Variable { code: string; type: Type; constant: boolean }
@@ -112,7 +112,11 @@ export function compile(source: string): Compiled {
     return undefined;
   };
 
+  /** char の配列は、値としては文字列として扱う */
+  const read = (v: Value): Value => (v.type.base === 'char' && v.type.dims.length === 1 ? { code: `rt.text(${v.code})`, type: T('cstr') } : v);
+
   function convert(v: Value, to: Type, line: number): string {
+    if (!to.dims.length && (to.base === 'String' || to.base === 'cstr')) v = read(v);
     if (to.dims.length || v.type.dims.length) {
       if (to.dims.length === v.type.dims.length && to.base === v.type.base) return v.code;
       return fail(line, to.dims.length ? '配列が必要なところに、配列ではない値があります。' : '配列はそのままでは使えません。a[0] のように番号を付けます。');
@@ -133,6 +137,7 @@ export function compile(source: string): Compiled {
   const truth = (e: Expr) => number(e).code;
 
   function calc(op: string, a: Value, b: Value, line: number): Value {
+    [a, b] = [read(a), read(b)];
     if (['==', '!=', '<', '>', '<=', '>='].includes(op) && isText(a.type) && isText(b.type)) {
       if (a.type.base === 'cstr' && b.type.base === 'cstr') fail(line, '" " の文字どうしは == で比べられません。片方を String にしてください。');
       return { code: `(${a.code}${op === '==' ? '===' : op === '!=' ? '!==' : op}${b.code}?1:0)`, type: T('bool') };
@@ -214,7 +219,7 @@ export function compile(source: string): Compiled {
       }
     }
     const b = BUILTINS[e.name];
-    if (!b) return fail(e.line, NO_SUPPORT.includes(e.name) ? `「${e.name}」には対応していません。` : find(e.name) ? `「${e.name}」は変数なので、( ) は付けられません。` : `「${e.name}」という名前の関数はありません。つづりと大文字・小文字を確かめてください。`);
+    if (!b) return fail(e.line, NO_SUPPORT.includes(e.name) ? `「${e.name}」には対応していません。${/^(s|ato|ito|dto)(?!hiftIn)/.test(e.name) ? '文字をつなぐには、String s = String("値=") + x; のように書きます。' : ''}` : find(e.name) ? `「${e.name}」は変数なので、( ) は付けられません。` : `「${e.name}」という名前の関数はありません。つづりと大文字・小文字を確かめてください。`);
     const list = argsOf(e.name, b.args, e.args, e.line);
     return { code: b.wait ? `(yield* rt.${e.name}(${list.join()}))` : wrap(`rt.${e.name}(${list.join()})`, b.ret), type: T(b.ret) };
   }
@@ -225,12 +230,16 @@ export function compile(source: string): Compiled {
         if (e.args.length > 2 || (e.name === 'print' && !e.args.length)) fail(e.line, `Serial.${e.name}( ) の中の値は1個です。文字と値を続けて出すには、行を分けて print を2回使います。`);
         let text = "''";
         if (e.args.length) {
-          const v = expr(e.args[0]);
+          const v = read(expr(e.args[0]));
           if (v.type.dims.length || v.type.base === 'void') fail(e.line, v.type.dims.length ? '配列はそのままでは表示できません。a[0] のように1つずつ出します。' : '値を返さない関数の結果は表示できません。');
           const base = e.args[1] && number(e.args[1]).code;
           text = !base || isText(v.type) ? toText(v) : v.type.base === 'float' ? `rt.decimal(${v.code},${base})` : `rt.radix(${v.code},${base})`;
         }
         return { code: `(yield* rt.print(${text}${e.name === 'println' ? "+'\\n'" : ''}))`, type: T('void') };
+      }
+      if (e.name === 'write' && e.args.length === 1) {
+        const v = read(expr(e.args[0]));
+        if (isText(v.type)) return { code: `(yield* rt.print(${v.code}))`, type: T('void') };
       }
       const s = SERIAL[e.name] ?? fail(e.line, `Serial.${e.name} には対応していません。`);
       const list = argsOf(`Serial.${e.name}`, s.args, e.args, e.line);
@@ -294,7 +303,7 @@ export function compile(source: string): Compiled {
         return { code: `(${p.before}${p.code}=${convert(v, p.type, e.line)})`, type: p.type };
       }
       case 'cond': {
-        const [a, b] = [expr(e.a), expr(e.b)];
+        const [a, b] = [read(expr(e.a)), read(expr(e.b))];
         if (isNumber(a.type) && isNumber(b.type)) {
           const type = a.type.base === b.type.base ? a.type.base : common(a.type.base, b.type.base);
           return { code: `(${truth(e.test)}?${convert(a, T(type), e.line)}:${convert(b, T(type), e.line)})`, type: T(type) };
@@ -312,11 +321,15 @@ export function compile(source: string): Compiled {
     }
   }
 
-  const count = (i: Init | undefined): number => (i && i.k === 'list' ? i.items.length : 0);
+  const count = (i: Init | undefined): number => (i?.k === 'list' ? i.items.length : i?.k === 'str' ? i.value.length + 1 : 0);
   function filled(type: Type, init: Init | undefined, line: number): string {
     if (!type.dims.length) {
       if (init?.k === 'list') return init.items.length === 1 ? filled(type, init.items[0], line) : fail(line, '{ } で値を並べられるのは配列だけです。');
       return init ? convert(expr(init), type, line) : isText(type) ? "''" : '0';
+    }
+    if (init?.k === 'str' && type.base === 'char' && type.dims.length === 1) {
+      if (init.value.length + 1 > type.dims[0]) fail(line, `文字が長すぎます。終わりの印の分も入れて、大きさを${init.value.length + 1}以上にしてください。`);
+      return `rt.chars(${JSON.stringify(init.value)},${type.dims[0]})`;
     }
     if (init && init.k !== 'list') fail(line, '配列の値は { } で囲んで並べます。');
     const items = init?.k === 'list' ? init.items : [];
@@ -334,7 +347,7 @@ export function compile(source: string): Compiled {
     if (scope.has(d.name)) fail(d.line, `「${d.name}」という名前の変数が、同じ場所に2回書かれています。`);
     if (d.type.base === 'void') fail(d.line, '変数の型に void は使えません。');
     let type: Type = d.type;
-    if (d.type.base === 'char' && d.dims.length === 1 && d.init?.k === 'str') type = T('cstr');
+    if (d.constant && d.type.base === 'char' && d.dims.length === 1 && d.init?.k === 'str') type = T('cstr');
     else if (d.dims.length) {
       let inner: Init | undefined = d.init;
       const dims = d.dims.map((size, i) => {
@@ -349,28 +362,45 @@ export function compile(source: string): Compiled {
     }
     const code = `v_${d.name}_${++serial}`;
     const value = filled(type, d.init, d.line);
-    if (d.constant && d.init && isNumber(type) && /^-?[\d.]+$/.test(value)) known.set(code, Number(value));
+    if (d.constant && d.init && isNumber(type) && Number.isFinite(fixed(value))) known.set(code, fixed(value));
     scope.set(d.name, { code, type, constant: d.constant });
     if (d.fixed && scopes.length > 1) {
-      if (/yield/.test(value)) fail(d.line, 'static の変数の初めの値には、関数を使えません。');
-      statics.push(`let ${code}=${value};`);
-      return '';
+      // はじめて通ったときに1回だけ、値を入れる
+      statics.push(`let ${code},${code}_set=0;`);
+      return `if(!${code}_set){${code}_set=1;${code}=${value};}`;
+    }
+    if (hoist) {
+      hoist.push(`${code}=${filled(type, undefined, d.line)}`);
+      return `${code}=${value};`;
     }
     return `let ${code}=${value};`;
   }
+  /** switch の中の変数は、どの case から入っても使えるように、switch の前で用意する */
+  let hoist: string[] | null = null;
   const known = new Map<string, number>();
   function constant(e: Expr): number {
-    const { code } = expr(e);
-    const text = code.replace(/v_\w+/g, (n) => String(known.get(n) ?? NaN));
-    // 数と演算だけの式に限って、その場で計算する
-    return /^[\d\s.()+\-*<>&|NaN]*$/.test(text) ? Number(new Function(`return ${text}`)()) : NaN;
+    return fixed(expr(e).code);
+  }
+  /** 数・値の決まった定数・演算だけの式なら、その場で計算する。ほかは NaN */
+  function fixed(code: string): number {
+    let open = false;
+    const text = code.replace(/v_\w+/g, (n) => {
+      if (!known.has(n)) open = true;
+      return `(${known.get(n)})`;
+    });
+    if (open || !/^[\d\s.,()+\-*<>&|^~!=?:%/e]*$/.test(text.replace(/rt\.(div|mod)|Math\.(fround|imul)/g, ''))) return NaN;
+    const by = (f: (a: number, b: number) => number) => (a: number, b: number) => (b ? f(a, b) : NaN);
+    return Number(new Function('rt', `return ${text}`)({ div: by((a, b) => Math.trunc(a / b)), mod: by((a, b) => a % b) }));
   }
 
   const TICK = 'if((rt.t+=0.4)>=rt.end)yield 0;';
   function scoped<R>(run: () => R): R {
+    const outer = hoist;
+    hoist = null;
     scopes.push(new Map());
     const r = run();
     scopes.pop();
+    hoist = outer;
     return r;
   }
   function stmt(s: Stmt, loops: { inLoop: boolean; inSwitch: boolean; ret: Type }): string {
@@ -395,10 +425,15 @@ export function compile(source: string): Compiled {
           return `{${first}for(;${test};${step}){${TICK}${inner(s.body, looping)}}}`;
         });
       case 'switch':
-        return scoped(() => `switch(${number(s.on).code}){${s.cases.map((c) => {
-          const label = c.test ? `case ${number(c.test).code}:` : 'default:';
-          return `${label}${c.body.map((x) => stmt(x, { ...loops, inSwitch: true })).join('')}`;
-        }).join('')}}`);
+        return scoped(() => {
+          const on = number(s.on).code;
+          const own: string[] = (hoist = []);
+          const cases = s.cases.map((c) => {
+            const label = c.test ? `case ${number(c.test).code}:` : 'default:';
+            return `${label}${c.body.map((x) => stmt(x, { ...loops, inSwitch: true })).join('')}`;
+          });
+          return `{${own.length ? `let ${own.join()};` : ''}switch(${on}){${cases.join('')}}}`;
+        });
       case 'break': return loops.inLoop || loops.inSwitch ? 'break;' : fail(s.line, 'break は、くり返しか switch の中で使います。');
       case 'continue': return loops.inLoop ? 'continue;' : fail(s.line, 'continue は、くり返しの中で使います。');
       case 'return':

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BOARDS, boardSize, holeName, isBread, isHole, isInnerRail, isUnoHole, nearestHole, PITCH, type BoardKind } from './board/holes';
 import {
-  addPart, boardKind, commit, emptyBoard, hasUno, initHistory, isSingleRail, openBoard, usesInnerRail, moveLeg, movePart, redo, remaining, removePart, rotatePart, switchBoard, undo,
+  addPart, boardKind, commit, editSketch, emptyBoard, hasUno, initHistory, isSingleRail, openBoard, usesInnerRail, moveLeg, movePart, redo, remaining, removePart, rotatePart, switchBoard, undo,
   updatePart, updateSettings, type BoardState, type History, type Settings,
 } from './board/model';
 import { DEFAULT_SKETCH } from './arduino/examples';
@@ -150,7 +150,7 @@ export default function App() {
     apply(removePart(state, selectedPart));
     setSelectedPart(null);
   };
-  const rotate = () => selectedPart && apply(rotatePart(state, selectedPart), '回転できる空き穴がありません。');
+  const rotate = () => selectedPart && state.parts.find((p) => p.id === selectedPart)?.legs.length && apply(rotatePart(state, selectedPart), '回転できる空き穴がありません。');
   const change = (id: string, settings: Settings) => patch((board) => updateSettings(board, id, settings));
   const travel = (step: (h: History) => History) => {
     setHistory(step);
@@ -456,7 +456,7 @@ export default function App() {
                   {aiming && <button onClick={() => arm(null)}>{wiring ? 'このまま' : 'やめる'}</button>}
                 </div>
                 <div className="group">
-                  <button onClick={rotate} disabled={!selected}>回転</button>
+                  <button onClick={rotate} disabled={!selected?.legs.length}>回転</button>
                   <button onClick={remove} disabled={!selected}>削除</button>
                 </div>
                 <label className="toggle">
@@ -523,9 +523,11 @@ export default function App() {
                 sketch={board.settings?.sketch ?? DEFAULT_SKETCH}
                 parts={state.parts}
                 running={power && !board.damaged}
+                damaged={!!board.damaged}
+                onReplace={() => patch((b) => updatePart(b, board.id, { damaged: undefined }))}
                 status={sim.sketch}
                 serial={sim.serial}
-                onEdit={(sketch) => change(board.id, { sketch })}
+                onEdit={(sketch) => setHistory((h) => editSketch(h, board.id, sketch))}
                 onExample={(sketch) => apply(updateSettings(state, board.id, { sketch }))}
                 onRun={() => (power ? sim.restart() : setPower(true))}
                 onStop={() => setPower(false)}

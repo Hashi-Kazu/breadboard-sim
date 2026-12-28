@@ -86,7 +86,7 @@ export class Runtime {
   }
 
   receive(text: string) {
-    this.input = (this.input + text).slice(-64); // 実物の受け取り用メモリーは64文字
+    this.input = (this.input + text).slice(0, 64); // 実物の受け取り用メモリーは64文字。あふれた分は捨てられる
   }
 
   private note(text: string) {
@@ -103,9 +103,9 @@ export class Runtime {
     this.pins[pin] = next;
     this.changed = true;
   }
-  private real(pin: number, name: string) {
+  private real(pin: number, name: string, written = pin) {
     if (pin >= 0 && pin < PIN_COUNT) return true;
-    this.note(`${name} に ${pin} 番のピンが指定されています。Arduino Uno のピンは0〜13番と A0〜A5 です。`);
+    this.note(`${name} に ${written} 番のピンが指定されています。Arduino Uno のピンは0〜13番と A0〜A5 です。`);
     return false;
   }
   private *wait(micros: number): Generator<number, void, void> {
@@ -116,7 +116,8 @@ export class Runtime {
   *pinMode(pin: number, mode: number) {
     yield* this.wait(4);
     if (!this.real(pin, 'pinMode')) return;
-    const { high } = this.pins[pin];
+    const { high, mode: now } = this.pins[pin];
+    if (mode === 1 && now === 'out') return; // すでに出力なら、PWM も止まらずに続く
     if (mode === 1) yield* this.set(pin, { mode: 'out', high });
     else yield* this.set(pin, { mode: mode === 2 ? 'pullup' : 'in', high: false });
   }
@@ -164,7 +165,7 @@ export class Runtime {
   *analogRead(pin: number): Generator<number, number, void> {
     yield* this.wait(112);
     const p = pin < 14 ? pin + 14 : pin; // analogRead(0) は A0 のこと
-    if (!this.real(p, 'analogRead') || !this.wired.has(p)) return 0;
+    if (!this.real(p, 'analogRead', pin) || !this.wired.has(p)) return 0;
     return Math.min(1023, Math.max(0, Math.floor(((yield* this.look(p)) / 5) * 1024)));
   }
   *analogWrite(pin: number, value: number) {
@@ -277,6 +278,14 @@ export class Runtime {
   }
 
   // ---- 文字
+  /** 文字列を入れた char の配列。終わりの印として 0 が続く */
+  chars(s: string, size: number) {
+    return Array.from({ length: size }, (_, i) => s.charCodeAt(i) || 0);
+  }
+  text(list: number[]) {
+    const end = list.indexOf(0);
+    return String.fromCharCode(...(end < 0 ? list : list.slice(0, end)).map((c) => (c < 0 ? c & 255 : c)));
+  }
   decimal(x: number, digits: number) {
     return Number.isNaN(x) ? 'nan' : Number.isFinite(x) ? x.toFixed(Math.min(Math.max(digits, 0), 20)) : 'inf';
   }

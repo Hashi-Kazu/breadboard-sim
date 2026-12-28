@@ -111,3 +111,32 @@ test('超音波センサーの距離とジョイスティックを、操作欄�
   await page.mouse.up();
   await expect(page.getByRole('slider', { name: /横/ })).toHaveValue('0.5');
 });
+
+test('部品の操作を元に戻しても文は残る。本体を引いても部品の警告は出ない', async ({ page }) => {
+  await open(page, [{ id: 'u', type: 'uno', legs: [] }]);
+  await page.getByTestId('palette-r200').click();
+  await page.locator('[data-hole="b5"]').click();
+  await code(page).fill('void setup() {}\nvoid loop() {} // 自分の文');
+  await page.getByRole('button', { name: '元に戻す' }).click();
+  await expect(page.locator('[data-type="r200"]')).toHaveCount(0);
+  await expect(code(page)).toHaveValue(/自分の文/);
+  const name = page.locator('.uno-name');
+  await name.click();
+  await expect(page.locator('.status')).toContainText('Arduino Uno');
+  await expect(page.getByRole('button', { name: '回転' })).toBeDisabled();
+  await page.keyboard.press('r');
+  const box = (await name.boundingBox())!;
+  await page.mouse.move(box.x + 10, box.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 120, box.y + 5, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('.status')).toContainText('Arduino Uno');
+});
+
+test('壊れたArduinoは、プログラムの欄から交換できる', async ({ page }) => {
+  await open(page, [{ id: 'u', type: 'uno', legs: [], damaged: 'uno-voltage' }]);
+  await expect(page.getByRole('button', { name: '書き込んで動かす' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Arduinoを新品に交換' }).click();
+  await page.getByRole('button', { name: '書き込んで動かす' }).click();
+  await expect(page.getByRole('button', { name: '書き込み直す' })).toBeEnabled();
+});

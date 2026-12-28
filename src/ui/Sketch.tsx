@@ -5,10 +5,12 @@ import { EXAMPLES } from '../arduino/examples';
 import type { SketchStatus } from '../arduino/runtime';
 import type { Part } from '../board/model';
 
-export default function SketchPanel({ sketch, parts, running, status, serial, onEdit, onExample, onRun, onStop, onSend, onClearSerial }: {
+export default function SketchPanel({ sketch, parts, running, damaged, onReplace, status, serial, onEdit, onExample, onRun, onStop, onSend, onClearSerial }: {
   sketch: string;
   parts: Part[];
   running: boolean;
+  damaged: boolean;
+  onReplace: () => void;
   status: SketchStatus | null;
   serial: string;
   onEdit: (sketch: string) => void;
@@ -74,7 +76,7 @@ export default function SketchPanel({ sketch, parts, running, status, serial, on
     <section className="panel sketch" aria-label="Arduinoのプログラム">
       <h2>Arduinoのプログラム</h2>
       <div className="group">
-        <button className="primary" onClick={run}>{running ? '書き込み直す' : '書き込んで動かす'}</button>
+        <button className="primary" onClick={run} disabled={damaged}>{running ? '書き込み直す' : '書き込んで動かす'}</button>
         <button onClick={onStop} disabled={!running}>止める</button>
       </div>
       <label>
@@ -86,6 +88,12 @@ export default function SketchPanel({ sketch, parts, running, status, serial, on
       </label>
       <button onClick={copy}>AIへの相談文をコピー</button>
       {copied && <p className="muted" role="status">{copied}</p>}
+      {damaged && (
+        <div className="fault" role="alert">
+          <strong>このArduinoは壊れているので、動きません。配線を直してから、新品に交換してください。</strong>
+          <button onClick={onReplace}>Arduinoを新品に交換</button>
+        </div>
+      )}
       {message && (
         <div className="fault" role="alert">
           <strong>{message}</strong>

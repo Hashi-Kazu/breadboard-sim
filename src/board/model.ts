@@ -81,7 +81,7 @@ const isWire = (type: string) => ['jumper', 'clip', 'tinwire'].includes(partType
 /** 1つの穴に挿せる足は1本だけ。ユニバーサル基板では、線をはんだ付けとして同じ穴に重ねられる */
 export const canShare = (kind: BoardKind, a: string, b: string) => !isBread(kind) && (isWire(a) || isWire(b));
 const holeFree = (state: BoardState, id: string, type: string, self?: string) =>
-  isHole(id, boardKind(state)) && state.parts.every((p) => p.id === self || !p.legs.includes(id) || canShare(boardKind(state), type, p.type));
+  isHole(id, boardKind(state)) && (!isUnoHole(id) || hasUno(state)) && state.parts.every((p) => p.id === self || !p.legs.includes(id) || canShare(boardKind(state), type, p.type));
 const legsFree = (state: BoardState, legs: string[], type: string, self?: string) =>
   new Set(legs).size === legs.length && legs.every((l) => holeFree(state, l, type, self));
 
@@ -279,6 +279,23 @@ export const commit = (h: History, next: BoardState): History => ({
   present: next,
   future: [],
 });
+/**
+ * Arduino の文を書き換える。文字を打つたびの変更は履歴に積まず、同じ文だった前後の盤面にも書き写す。
+ * こうしておくと、部品の操作を元に戻しても、書いた文は消えない。作例との入れ替えは、履歴を1つ積むので元に戻せる
+ */
+export function editSketch(h: History, id: string, sketch: string): History {
+  const textOf = (b: BoardState) => b.parts.find((p) => p.id === id && p.type === 'uno');
+  const old = textOf(h.present)?.settings?.sketch;
+  const same = (b: BoardState) => !!textOf(b) && textOf(b)!.settings?.sketch === old;
+  const write = (b: BoardState) => updateSettings(b, id, { sketch });
+  const stop = h.past.map(same).lastIndexOf(false);
+  const end = h.future.findIndex((b) => !same(b));
+  return {
+    past: h.past.map((b, i) => (i > stop ? write(b) : b)),
+    present: write(h.present),
+    future: h.future.map((b, i) => (end < 0 || i < end ? write(b) : b)),
+  };
+}
 export const undo = (h: History): History =>
   h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h;
 export const redo = (h: History): History =>

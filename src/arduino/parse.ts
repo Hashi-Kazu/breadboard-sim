@@ -88,8 +88,13 @@ function tokenize(source: string): Token[] {
       } else if (define) {
         if (define[2]) throw new SketchError(line, '( ) の付いた #define には対応していません。関数にしてください。');
         const list: Token[] = [];
-        let rest = define[3].replace(/\/\/.*$|\/\*.*?\*\//g, '').trim();
-        while (rest) {
+        let rest = define[3].trim();
+        while (rest && !rest.startsWith('//')) {
+          const comment = /^\/\*.*?\*\//.exec(rest);
+          if (comment) {
+            rest = rest.slice(comment[0].length).trim();
+            continue;
+          }
           const tok = read(rest);
           if (!tok) throw new SketchError(line, '#define の中に読めない文字があります。');
           list.push(tok);
@@ -200,6 +205,7 @@ export function parseSketch(source: string): Program {
         dims.push(is(']') ? null : expression());
         need(']');
       }
+      take('PROGMEM');
       const d: Decl = { name: n, type: { base: t.base, dims: [] }, dims, constant: t.constant, fixed: t.fixed, line };
       if (take('=')) d.init = init();
       else if (is('{')) d.init = init();
@@ -490,7 +496,7 @@ export function parseSketch(source: string): Program {
           need(']');
         }
         if (is('=')) fail('引数の初めの値(= 値)には対応していません。');
-        params.push({ name: n, type: p.base === 'char' && dims.length === 1 && dims[0] === 0 ? { base: 'cstr', dims: [] } : { base: p.base, dims } });
+        params.push({ name: n, type: p.base === 'char' && dims.length === 1 ? { base: 'cstr', dims: [] } : { base: p.base, dims } });
         if (!take(',')) break;
       }
       need(')');

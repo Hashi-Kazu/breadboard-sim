@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { check } from '../src/arduino/compile';
 import { EXAMPLES } from '../src/arduino/examples';
-import { addPart, emptyBoard, moveLeg, removePart, switchBoard, type Part, type Settings } from '../src/board/model';
+import { addPart, commit, editSketch, emptyBoard, initHistory, moveLeg, redo, removePart, switchBoard, undo, updateSettings, type Part, type Settings } from '../src/board/model';
 import { visibleHoles } from '../src/board/holes';
 import { Engine } from '../src/sim/engine';
 import { parse, serialize } from '../src/store/save';
@@ -120,6 +120,7 @@ describe('Arduino Uno', () => {
   it('1台だけ置ける。端子に線を挿せて、保存でき、外すと端子の線も抜ける', () => {
     for (const kind of ['bread', 'wide', 'u15x15'] as const) {
       const board = switchBoard(emptyBoard(), kind);
+      expect(addPart(board, 'jumper', '@13')).toBeNull();
       let s = addPart(board, 'uno', '')!;
       expect(addPart(s, 'uno', '')).toBeNull();
       expect(visibleHoles(kind, false, true).length - visibleHoles(kind, false).length).toBe(25);
@@ -159,6 +160,73 @@ describe('Arduino Uno', () => {
   it('電源を入れた直後の、最初の読み取りも正しい', () => {
     const e = start([uno(body('Serial.begin(9600); Serial.print(analogRead(A0)); Serial.print(" "); Serial.print(digitalRead(3));')), w('@A0', '@3V3'), w('@3', '@5V')]);
     expect(e.takeSketch()!.out).toMatch(/^67[4-6] 1$/);
+  });
+
+  it('Arduinoとつながっていない電池の回路も、並べて動かせる', () => {
+    const battery = () => [p('bat2', ['T+1', 'B-1']), p('r51', ['T+5', 'a3']), p('led-red', ['b3', 'b4']), w('a4', 'B-5')];
+    const blink = 'pinMode(13, OUTPUT);';
+    const cases: Record<string, Part[]> = {
+      Arduinoと: [uno(body(blink, 'digitalWrite(13, HIGH); delay(20); digitalWrite(13, LOW); delay(20);')), ...battery(), w('@13', 'a15'), p('r200', ['b15', 'b18']), w('a18', '@GND2')],
+      電池2つ: [p('bat1', ['a10', 'a12']), p('r51', ['b10', 'c12']), ...battery()],
+      弱いつながり: [uno(body(blink)), ...battery(), p('r200000', ['d3', 'd20']), p('d1n4007', ['e20', 'e22']), w('a22', '@A0')],
+      トランジスタ越し: [uno(body(blink)), ...battery(), p('pn2222', ['f16', 'f17', 'f18']), w('g16', '@GND2'), w('g17', '@13'), w('g18', 'c4')],
+      コンデンサー越し: [uno(body(blink, 'digitalWrite(13, HIGH); delay(20); digitalWrite(13, LOW); delay(20);')), ...battery(), p('c100u', ['c3', 'c20']), w('a20', '@13')],
+    };
+    for (const [name, parts] of Object.entries(cases)) {
+      const e = start(parts, 0.6);
+      expect([name, e.currentOf(parts.find((x) => x.type === 'led-red')!.id) > 0.01]).toEqual([name, true]);
+      expect([name, codes(e).filter((c) => c !== 'open')]).toEqual([name, []]);
+    }
+  });
+
+  it('離れた回路の間を電圧計で測っても、計算が止まらない', () => {
+    const e = new Engine();
+    e.set([uno(), p('bat2', ['T+1', 'B-1']), p('r51', ['T+5', 'a3']), p('led-red', ['b3', 'b4']), w('a4', 'B-5')], true, { mode: 'voltage', red: 'T+3', black: '@GND1' });
+    e.run(0.3);
+    expect(e.error).toBeNull();
+  });
+
+  it('端子への直挿しは断線とみなさない。3.3Vのショートは知らせる', () => {
+    const high = body('pinMode(13, OUTPUT); digitalWrite(13, HIGH);');
+    expect(codes(start([uno(high), p('led-red', ['@13', '@GND1'])]))).not.toContain('open');
+    expect(codes(start([uno(high), p('r200', ['@13', 'a3']), p('led-red', ['b3', 'b4']), w('a4', '@GND1')]))).toEqual([]);
+    expect(codes(start([uno(high), p('r200', ['@13', 'a3'])]))).toContain('open');
+    expect(codes(start([uno(high), w('@3V3', '@GND2')]))).toEqual(['uno-3v3']);
+    expect(codes(start([uno(high), w('@3V3', 'a3'), p('r200', ['b3', 'b7']), w('a7', '@GND2')]))).toEqual([]);
+  });
+
+  it('loop で pinMode を毎回呼んでも、PWMの明るさは変わらない', () => {
+    const amps = (setup: string, loop: string) => {
+      const parts = [uno(body(setup, loop)), ...led('@9')];
+      const e = start(parts, 0.05);
+      e.takeStats();
+      e.run(0.2);
+      return e.takeStats().current[parts[3].id];
+    };
+    const once = amps('pinMode(9, OUTPUT); analogWrite(9, 64);', '');
+    expect(amps('', 'pinMode(9, OUTPUT); analogWrite(9, 64);') / once).toBeCloseTo(1, 1);
+  });
+
+  it('文を書いたあとに部品の操作を元に戻しても、文は残る。作例との入れ替えは元に戻せる', () => {
+    let h = commit(initHistory(emptyBoard()), addPart(emptyBoard(), 'uno', '')!);
+    const { id } = h.present.parts[0];
+    const text = () => h.present.parts.find((x) => x.id === id)?.settings?.sketch;
+    h = commit(h, addPart(h.present, 'r200', 'a3')!);
+    h = editSketch(h, id, '自分の文');
+    h = undo(h);
+    expect([h.present.parts.length, text()]).toEqual([1, '自分の文']);
+    h = editSketch(h, id, '自分の文2');
+    h = redo(h);
+    expect([h.present.parts.length, text()]).toEqual([2, '自分の文2']);
+    h = commit(h, updateSettings(h.present, id, { sketch: '作例' }));
+    h = editSketch(h, id, '作例を直した');
+    h = undo(h);
+    expect(text()).toBe('自分の文2');
+    h = redo(h);
+    expect(text()).toBe('作例を直した');
+    // Arduino を置く前まで戻しても、やり直せば文も戻る
+    h = redo(undo(undo(undo(undo(h)))));
+    expect(text()).toBe('自分の文2');
   });
 
   it('PWMと読み取りを続けても、実時間より速く計算できる', () => {

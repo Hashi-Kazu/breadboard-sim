@@ -45,7 +45,7 @@ type Drag =
   | { kind: 'leg'; id: string; leg: number }
   | { kind: 'part'; id: string }
   | { kind: 'probe'; probe: ProbeColor }
-  | { kind: 'pan'; scroll: number };
+  | { kind: 'pan'; scroll: number; tap?: string };
 
 type Point = { x: number; y: number };
 
@@ -135,9 +135,9 @@ export default function Board(props: Props) {
       ? { kind: 'probe', probe }
       : leg
         ? { kind: 'leg', id: leg.split(':')[0], leg: Number(leg.split(':')[1]) }
-        : part
+        : part && parts.find((p) => p.id === part)?.type !== 'uno' // Arduino は動かせないので、引いたら盤面を横に送る
           ? { kind: 'part', id: part }
-          : { kind: 'pan', scroll: svgRef.current!.parentElement!.scrollLeft };
+          : { kind: 'pan', tap: part ?? undefined, scroll: svgRef.current!.parentElement!.scrollLeft };
     // タクトスイッチは、本体を押している間だけONになる
     const pressed = drag.kind === 'part' && parts.find((p) => p.id === drag.id)?.type === 'tact' ? drag.id : undefined;
     if (pressed) props.onPress(pressed, true);
@@ -179,6 +179,7 @@ export default function Board(props: Props) {
     if (!s.moved) {
       if (props.aiming && near) props.onTapHole(near.id); // 置く場所を選んでいる間は、部品に重なっていても穴を優先する
       else if (s.drag.kind === 'part') props.onTapPart(s.drag.id, true);
+      else if (s.drag.kind === 'pan' && s.drag.tap) props.onTapPart(s.drag.tap, true);
       else if (s.drag.kind === 'leg') {
         const { id, leg } = s.drag;
         props.onTapPart(id, false);

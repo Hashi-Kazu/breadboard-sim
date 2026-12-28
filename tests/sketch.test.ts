@@ -84,6 +84,35 @@ describe('Arduinoの文', () => {
     expect(show('eval', 'int eval = 3;')).toBe('3');
   });
 
+  it('配列の大きさを、定数や定数の式で決められる', () => {
+    for (const [before, size] of [['const byte N = 3;', 3], ['const int N = 2 * 4;', 8], ['const int A = 3; const int N = A + 1;', 4], ['enum { X, Y, N };', 2], ['#define N (10 / 3)\n', 3]] as const)
+      expect([before, show('sizeof(a) / sizeof(a[0])', `${before} int a[N];`)]).toEqual([before, String(size)]);
+    for (const bad of ['int n = 3; int a[n];', 'int n = 3; int a[(byte)n + 5];', 'const int N = 5 / 0; int a[N];', 'int a[-1];']) expect([bad, check(`${bad}\n${wrap('')}`)?.text ?? null]).toEqual([bad, expect.stringContaining('大きさ')]);
+  });
+
+  it('文字の配列を書き換えたり、表示したりできる', () => {
+    expect(run("msg[0] = 'H'; Serial.print(msg); Serial.print(msg[1]); Serial.print(sizeof(msg));", 'char msg[] = "hi";')).toBe('Hii3');
+    expect(run("char b[5]; b[0] = 'a'; b[1] = 'b'; b[2] = 0; String s = b; Serial.print(s + b); Serial.print(s == b);")).toBe('abab1');
+    expect(run('for (int i = 0; i < 2; i++) say(names[i]); say("z");', 'char names[2][4] = {"abc", "d"}; void say(char s[]) { Serial.print(s); Serial.write("."); Serial.write(65); }')).toBe('abc.Ad.Az.A');
+    expect(run('Serial.print(msg); Serial.print(url); Serial.print(N);', 'const char msg[] = "日本"; #define X'.replace('#define X', '') + '\n#define url "http://a" // 説明\n#define N /* 数 */ 5')).toBe('日本http://a5');
+    expect(error('char a[2] = "abc";\n' + wrap('')).text).toContain('4以上');
+    expect(error(wrap('char b[9]; sprintf(b, "%d", 5);')).text).toContain('String');
+    expect(run('Serial.print(a[1]);', 'const byte a[] PROGMEM = {1, 2};')).toBe('2');
+  });
+
+  it('static の変数と、switch の中の変数', () => {
+    expect(run('f(3); f(9);', 'void f(int y) { static int x = y; static int a[2] = {y, 1}; x++; Serial.print(x); Serial.print(a[0]); }')).toBe('4353');
+    expect(run('for (int k = 1; k < 4; k++) switch (k) { case 1: int x; x = 1; break; case 2: x = 5; Serial.print(x); break; default: int y = 7; Serial.print(y); }')).toBe('57');
+    expect(run('switch (1) { case 1: { int x = 2; switch (x) { case 2: int z = 3; Serial.print(z + x); } } int w = 4; Serial.print(w); }')).toBe('54');
+  });
+
+  it('あふれた受信は、後ろが捨てられる。注意には書いたとおりの番号が出る', () => {
+    expect(run('delay(1); while (Serial.available()) Serial.print((char)Serial.read());', '', 500, 'a' + 'b'.repeat(70))).toBe('a' + 'b'.repeat(63));
+    const rt = new Runtime('void setup() { analogRead(7); }\nvoid loop() {}');
+    while (rt.run(1000));
+    expect(rt.status.note).toContain(' 7 番');
+  });
+
   it('終わらないくり返しでも固まらない', () => {
     const rt = new Runtime('void setup() { while (true); } void loop() {}');
     const s = performance.now();

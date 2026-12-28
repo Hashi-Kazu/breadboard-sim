@@ -153,7 +153,7 @@ export const L293_MODEL = { minVolts: 4, maxVolts: 7, maxMotorVolts: 36, high: 1
 export const SONAR_MODEL = { ohms: 333, inputOhms: 1e5, outputOhms: 100, minVolts: 4.5, maxVolts: 5.5, triggerSeconds: 8e-6, delaySeconds: 460e-6, secondsPerCm: 2 / 34300, maxCm: 400, lostSeconds: 0.038 };
 export const JOYSTICK_OHMS = 10000;
 /** USBから5Vで動く。出力の抵抗は約25Ω、プルアップは約35kΩ */
-export const UNO_MODEL = { supplyOhms: 0.2, pinOhms: 25, openOhms: 1e9, inputOhms: 1e8, pullupOhms: 35000, maxPinAmps: 0.04, maxSupplyAmps: 0.5, maxVolts: 5.5, minVolts: -0.5 };
+export const UNO_MODEL = { supplyOhms: 0.2, pinOhms: 25, openOhms: 1e9, inputOhms: 1e8, pullupOhms: 35000, maxPinAmps: 0.04, maxSupplyAmps: 0.5, max3v3Amps: 0.05, maxVolts: 5.5, minVolts: -0.5 };
 /** 中央の溝をまたぐ、2列に足が並ぶIC */
 export const isDip = (kind: Kind) => kind === 'ic386' || kind === 'hc595' || kind === 'l293d';
 /** フォトトランジスタの光電流 (A/lx) */

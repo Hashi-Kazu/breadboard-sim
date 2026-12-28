@@ -75,6 +75,8 @@ export class Simulator {
   private elements: Element[] = [];
   private names: string[] = [];
   private index = new Map<string, number>();
+  /** 基準とつながっていない回路ごとに1つ選んだ、0V とみなすノード */
+  private anchors: number[] = [];
   private branch = new Map<string, number>();
   private byId = new Map<string, Element>();
   private size = 0;
@@ -99,6 +101,7 @@ export class Simulator {
     const gnd = ground && names.includes(ground) ? ground : names[0];
     this.names = names;
     this.index = new Map(names.filter((n) => n !== gnd).map((n, i) => [n, i]));
+    this.anchors = this.findAnchors(names, gnd);
     let row = this.index.size;
     this.branch = new Map(
       elements.filter((e) => e.type === 'vsource' || e.type === 'vcvs' || e.type === 'ampout').map((e) => [e.id, row++]),
@@ -108,6 +111,27 @@ export class Simulator {
     this.z = new Float64Array(row);
     this.x = new Float64Array(row);
     for (const [n, i] of this.index) this.x[i] = before.get(n) ?? 0;
+  }
+
+  /**
+   * 基準とつながっていない回路は、全体の電位が決まらず、計算の誤差で揺れて収束しなくなる。
+   * 1点だけを基準に結んでおく。1点だけなら電流は流れないので、回路の動きは変わらない
+   */
+  private findAnchors(names: string[], gnd: string): number[] {
+    const parent = new Map(names.map((n) => [n, n]));
+    const root = (n: string): string => {
+      while (parent.get(n) !== n) n = parent.get(n)!;
+      return n;
+    };
+    for (const e of this.elements) {
+      const [first, ...rest] = nodesOf(e);
+      for (const n of rest) parent.set(root(n), root(first));
+    }
+    const chosen = new Map<string, string>();
+    if (gnd) chosen.set(root(gnd), gnd);
+    const order = [...this.elements.flatMap((e) => (e.type === 'vsource' ? [e.minus] : [])), ...names];
+    for (const n of order) if (!chosen.has(root(n))) chosen.set(root(n), n);
+    return [...chosen.values()].filter((n) => n !== gnd).map((n) => this.index.get(n)!);
   }
 
   /** 電圧源の電圧だけを変える。音の信号のように毎回変わるとき、回路を組み立て直さずに済む */
@@ -206,6 +230,7 @@ export class Simulator {
     };
 
     for (let i = 0; i < this.index.size; i++) A[i * n + i] += GMIN;
+    for (const i of this.anchors) A[i * n + i] += 1e-3;
 
     for (const e of this.elements) {
       switch (e.type) {
