@@ -3,7 +3,8 @@ import { holeName } from '../board/holes';
 import type { Part, Settings } from '../board/model';
 import { DEFAULT_CELSIUS, DEFAULT_DISTANCE, DEFAULT_LUX, DEFAULT_POSITION } from '../board/netlist';
 import { coilValues, DEFAULT_COIL, WIRE_METERS } from '../parts/coil';
-import { ldrOhms, partType, thermistorOhms } from '../parts/catalog';
+import { ldrOhms, partType, skinOhms, thermistorOhms, variconFarads } from '../parts/catalog';
+import { reception, STATIONS } from '../sim/radio';
 import type { Fault } from '../sim/faults';
 import type { SignalInput } from '../sim/worker';
 import { judgeStep, TASKS, type Judgement, type Task } from '../tasks/judge';
@@ -47,8 +48,10 @@ function StickPad({ x, y, onChange }: { x: number; y: number; onChange: (s: Sett
   );
 }
 
-export function Inspector({ part, amps, onChange, onReplace }: {
+export function Inspector({ part, tuned, amps, onChange, onReplace }: {
   part: Part;
+  /** バリコンが受信している周波数。コイルと並列でなければ undefined */
+  tuned: number | undefined;
   amps: number | undefined;
   onChange: (settings: Settings) => void;
   onReplace: () => void;
@@ -57,6 +60,7 @@ export function Inspector({ part, amps, onChange, onReplace }: {
   const s = part.settings ?? {};
   const coil = s.coil ?? DEFAULT_COIL;
   const c = coilValues(coil);
+  const station = tuned && STATIONS.find((x) => reception(tuned, x.hertz) > 0.3);
   return (
     <section className="panel" aria-label="選んだ部品">
       <h2>{t.label}</h2>
@@ -82,6 +86,48 @@ export function Inspector({ part, amps, onChange, onReplace }: {
         </label>
       )}
       {t.kind === 'tilt' && <button onClick={() => onChange({ on: !s.on })}>{s.on ? 'まっすぐにする(ON)' : '傾ける(OFF)'}</button>}
+      {t.kind === 'electrodes' && (
+        <>
+          <button aria-pressed={!!s.on} onClick={() => onChange({ on: !s.on })}>{s.on ? '指を離す' : '指で触る'}</button>
+          <label>
+            握る強さ
+            <input type="range" min={0} max={1} step={0.01} value={s.position ?? DEFAULT_POSITION} onChange={(e) => onChange({ position: Number(e.target.value) })} />
+            体の抵抗 約{Math.round(skinOhms(s.position) / 1000)}kΩ
+          </label>
+        </>
+      )}
+      {t.kind === 'mic' && (
+        <>
+          <button aria-pressed={!!s.on} onClick={() => onChange({ on: !s.on })}>{s.on ? '声を止める' : '「アー」と声を出す'}</button>
+          <label>
+            声の大きさ
+            <input type="range" min={0} max={1} step={0.01} value={s.position ?? DEFAULT_POSITION} onChange={(e) => onChange({ position: Number(e.target.value) })} />
+          </label>
+          <p className="muted">決まった声の波を入れます。お使いの機器のマイクは使いません。</p>
+        </>
+      )}
+      {t.kind === 'varicon' && (
+        <>
+          <label>
+            つまみ
+            <input type="range" min={0} max={1} step={0.002} value={s.position ?? DEFAULT_POSITION} onChange={(e) => onChange({ position: Number(e.target.value) })} />
+            約{Math.round(variconFarads(s.position) * 1e12)}pF
+          </label>
+          <p data-testid="tuned">
+            {tuned ? `受信周波数 約${Math.round(tuned / 1000)}kHz: ${station ? `${station.name}が入ります` : '局の間です'}` : 'コイルかインダクターを並列につなぐと、選局できます。'}
+          </p>
+          <p className="muted">放送局(架空): {STATIONS.map((x) => `${x.name} ${x.hertz / 1000}kHz`).join('、')}</p>
+        </>
+      )}
+      {t.kind === 'jack' && (
+        <label>
+          挿すもの
+          <select value={s.plug ?? ''} onChange={(e) => onChange({ plug: e.target.value === 'earphone' ? 'earphone' : undefined })}>
+            <option value="">音の出る機器(入力)</option>
+            <option value="earphone">セラミックイヤホン(出力)</option>
+          </select>
+        </label>
+      )}
       {t.kind === 'relay' && <p>コイルに約4V以上かかると、COMのつなぎ先がNCからNOに切り替わります。</p>}
       {t.kind === 'sonar' && (
         <label>
@@ -105,7 +151,7 @@ export function Inspector({ part, amps, onChange, onReplace }: {
         <label>
           温度
           <input type="range" min={-20} max={100} step={1} value={s.celsius ?? DEFAULT_CELSIUS} onChange={(e) => onChange({ celsius: Number(e.target.value) })} />
-          {s.celsius ?? DEFAULT_CELSIUS} ℃(約{(thermistorOhms(s.celsius ?? DEFAULT_CELSIUS) / 1000).toFixed(1)}kΩ)
+          {s.celsius ?? DEFAULT_CELSIUS} ℃(約{(thermistorOhms(s.celsius ?? DEFAULT_CELSIUS, t.value) / 1000).toFixed(1)}kΩ)
         </label>
       )}
       {t.kind === 'ldr' && <p>今の抵抗: 約{(ldrOhms(s.lux ?? DEFAULT_LUX) / 1000).toFixed(1)}kΩ</p>}

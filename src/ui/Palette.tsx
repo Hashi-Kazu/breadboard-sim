@@ -1,20 +1,22 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { LED_COLORS, ledColorOf, PART_TYPES, type Kind, type PartType } from '../parts/catalog';
+import { isBrightLed, LED_COLORS, ledColorOf, PART_TYPES, type Kind, type PartType } from '../parts/catalog';
 import { colorBands } from '../parts/colorCode';
 
 /** よく使う順。strip は見出しと重なる言葉で、一覧では省く */
-const GROUPS: { title: string; kinds: Kind[]; strip?: RegExp; columns?: 2 }[] = [
+const GROUPS: { title: string; kinds: Kind[]; strip?: RegExp; columns?: 2; only?: (t: PartType) => boolean }[] = [
   { title: '電池', kinds: ['battery'], strip: /^電池ボックス / },
   { title: 'マイコン', kinds: ['uno', 'dcjack'] },
   { title: '配線', kinds: ['jumper', 'clip', 'tinwire'] },
-  { title: 'LED', kinds: ['led', 'rgbled'], strip: /色?LED/, columns: 2 },
+  { title: 'LED', kinds: ['led', 'rgbled'], strip: /色?LED/, columns: 2, only: (t) => !isBrightLed(t.key) },
   { title: '抵抗', kinds: ['resistor', 'pot'], strip: /^抵抗 /, columns: 2 },
   { title: 'スイッチ', kinds: ['tact', 'slide', 'tilt', 'relay'], strip: /スイッチ$/ },
   { title: 'コンデンサ', kinds: ['ecap', 'ccap'], strip: /コンデンサ/ },
   { title: '半導体', kinds: ['npn', 'pnp', 'diode', 'photo'] },
-  { title: 'センサー', kinds: ['ldr', 'thermistor', 'sonar', 'joystick'] },
+  { title: 'センサー', kinds: ['ldr', 'thermistor', 'sonar', 'joystick', 'electrodes'] },
   { title: 'IC', kinds: ['ic386', 'hc595', 'l293d'], strip: /^IC / },
-  { title: '音・モーター', kinds: ['speaker', 'buzzer', 'passivebuzzer', 'jack', 'coil', 'motor'] },
+  { title: '音・モーター', kinds: ['speaker', 'buzzer', 'passivebuzzer', 'mic', 'jack', 'coil', 'motor'] },
+  { title: '高輝度LED', kinds: ['led'], strip: /^高輝度LED /, columns: 2, only: (t) => isBrightLed(t.key) },
+  { title: 'ラジオ', kinds: ['varicon', 'inductor', 'earphone'] },
 ];
 export const WIRE_KINDS: Kind[] = ['jumper', 'clip', 'tinwire'];
 
@@ -110,6 +112,21 @@ function PartIcon({ type }: { type: PartType }) {
     case 'jack':
       body = <><rect x={3} y={3} width={13} height={10} rx={2} fill="#22252a" /><rect x={16} y={5.5} width={5} height={5} fill="#a9b3bb" /></>;
       break;
+    case 'electrodes':
+      body = <>{[6.5, 17.5].map((x) => <circle key={x} cx={x} cy={8} r={4} fill="none" stroke="#b9892f" strokeWidth={2.4} />)}</>;
+      break;
+    case 'mic':
+      body = <><path d="M9 11V16M15 11V16" stroke="#8d949c" strokeWidth={1.5} /><circle cx={12} cy={7} r={6} fill="#a9b3bb" stroke="#5b656c" /><circle cx={12} cy={7} r={3.6} fill="#22252a" /></>;
+      break;
+    case 'inductor':
+      body = <><path d="M0 8H24" stroke="#8d949c" strokeWidth={1.5} /><rect x={4} y={3.5} width={16} height={9} rx={4.5} fill="#5b8f7b" /></>;
+      break;
+    case 'varicon':
+      body = <><rect x={4} y={1} width={16} height={14} rx={1.5} fill="#e4ddc8" stroke="#8a836d" /><circle cx={12} cy={8} r={4} fill="#b9892f" /><path d="M12 8V4" stroke="#fff" strokeWidth={1.5} /></>;
+      break;
+    case 'earphone':
+      body = <><path d="M14 9C18 10 18 16 23 14" fill="none" stroke="#8d949c" strokeWidth={1.5} /><circle cx={10} cy={7} r={5.5} fill="#efe6cf" stroke="#8a836d" /><rect x={1} y={5} width={5} height={4} rx={1.5} fill="#efe6cf" stroke="#8a836d" /></>;
+      break;
     case 'coil':
       body = <>{[5, 9, 13, 17].map((x) => <ellipse key={x} cx={x + 1} cy={8} rx={2.6} ry={6} fill="none" stroke="#b45f2a" strokeWidth={1.6} />)}</>;
   }
@@ -127,7 +144,7 @@ export default function Palette({ armed, remaining, only, onArm }: {
   return (
     <nav className="palette" aria-label="部品">
       {GROUPS.map((g) => {
-        const types = PART_TYPES.filter((t) => g.kinds.includes(t.kind) && (!only || only.includes(t.key) || WIRE_KINDS.includes(t.kind)));
+        const types = PART_TYPES.filter((t) => g.kinds.includes(t.kind) && (!g.only || g.only(t)) && (!only || only.includes(t.key) || WIRE_KINDS.includes(t.kind)));
         if (!types.length) return null;
         return (
           <section key={g.title}>

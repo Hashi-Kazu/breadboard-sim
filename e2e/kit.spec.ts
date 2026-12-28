@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { open } from './helpers';
 
 const w = (id: string, a: string, b: string) => ({ id, type: 'jumper', legs: [a, b] });
-const KEYS = ['led-yellow', 'rgbled', 'bat9v', 'd1n4007', 'ldr', 'thermistor', 'tilt', 'relay', 'pn2222', 'hc595', 'l293d', 'buzzer', 'passivebuzzer', 'motor3v', 'sonar', 'joystick', 'r220'];
+const KEYS = ['led-yellow', 'rgbled', 'bat9v', 'd1n4007', 'ldr', 'thermistor', 'tilt', 'relay', 'pn2222', 'hc595', 'l293d', 'buzzer', 'passivebuzzer', 'motor3v', 'sonar', 'joystick', 'r220', 'led-red-70', 'trim100k', '2sd1828', 'toggle', 'electrodes', 'mic', 'l330u', 'varicon', 'earphone', 'lr44x3'];
 
 for (const key of KEYS)
   test(`${key} が一覧にあり、盤面に置ける`, async ({ page }) => {
@@ -53,4 +53,44 @@ test('サーミスタの温度を変えられ、読み込み直しても残る',
   await page.reload();
   await expect(page.locator('[data-part="th"]')).toHaveCount(1);
   expect(await page.evaluate(() => localStorage.getItem('breadboard-sim:v1'))).toMatch(/"celsius": ?50/);
+});
+
+test('ラジオの見本で選局できる', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page, []);
+  await page.getByTestId('sample-radio').first().click();
+  await page.getByRole('button', { name: /^電源/ }).click();
+  await page.getByTestId('varicon').click();
+  await expect(page.getByTestId('tuned')).toContainText('メロディ局が入ります');
+  await page.locator('section[aria-label="選んだ部品"] input[type=range]').fill('0.26');
+  await expect(page.getByTestId('tuned')).toContainText('時報局が入ります');
+  await expect(page.locator('section[aria-label="ミニジャック入力"]')).toHaveCount(0);
+  await page.waitForTimeout(700);
+  await expect(page.locator('.fault')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/radio.png', fullPage: true });
+  expect(errors).toEqual([]);
+});
+
+test('電極、マイク、トグルスイッチは、クリックで切り替わる', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page, [
+    { id: 'b', type: 'lr44x3', legs: ['T+1', 'B-1'] },
+    { id: 'm', type: 'mic', legs: ['c3', 'c4'] },
+    { id: 'e', type: 'electrodes', legs: ['a8', 'a10'] },
+    { id: 't', type: 'toggle', legs: ['c12', 'c13', 'c14'] },
+    { id: 'v', type: 'trim10k', legs: ['h3', 'h4', 'h5'] },
+    { id: 'q', type: '2sd1828', legs: ['h9', 'h10', 'h11'] },
+    { id: 'l', type: 'led-blue-50', legs: ['h16', 'h15'] },
+    { id: 'j', type: 'jack', legs: ['a20', 'a21'], settings: { plug: 'earphone' } },
+  ]);
+  await page.getByTestId('mic').click();
+  await expect(page.getByRole('button', { name: '声を止める' })).toBeVisible();
+  await page.getByText('電極(離す)').click();
+  await expect(page.getByText('電極(触る)')).toBeVisible();
+  await page.locator('[data-part="t"] rect').click({ position: { x: 5, y: 4 } });
+  await expect(page.getByRole('button', { name: 'つまみを左へ' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/parts.png', fullPage: true });
+  expect(errors).toEqual([]);
 });

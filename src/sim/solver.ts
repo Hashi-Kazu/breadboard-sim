@@ -36,7 +36,7 @@ export const VT = 0.025852; // 熱電圧 (約27℃)
 const GMIN = 1e-10; // どこにもつながらないノードがあっても解けるようにする微小コンダクタンス
 const DC_INDUCTOR_OHMS = 0.001;
 /** トランジスタの端子間にある小さな容量。回路が一気に切り替わる瞬間も追えるようにする */
-const BJT_FARADS = 5e-9;
+const BJT_FARADS = 1e-9;
 const NOT_CONVERGED = '回路の計算が収束しませんでした。配線や部品の向きを確認してください。';
 const SINGULAR = '回路の方程式が解けませんでした。電圧源どうしが直接つながっていないか確認してください。';
 
@@ -138,6 +138,12 @@ export class Simulator {
   setVolts(id: string, volts: number) {
     const e = this.byId.get(id);
     if (e?.type === 'vsource') e.volts = volts;
+  }
+
+  /** 光や音で決まる電流だけを変える */
+  setAmps(id: string, amps: number) {
+    const e = this.byId.get(id);
+    if (e?.type === 'photo') e.amps = amps;
   }
 
   /** 抵抗の値だけを変える。ピンの高低のように、つながり方が変わらない切り替えに使う */

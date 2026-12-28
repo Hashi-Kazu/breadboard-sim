@@ -1,5 +1,5 @@
 // 回路の計算を画面とは別のスレッドで進める
-import { netsOf } from '../board/netlist';
+import { isEarphone, netsOf } from '../board/netlist';
 import type { Part } from '../board/model';
 import { BUZZER_MODEL, partType } from '../parts/catalog';
 import { Engine, type Meter, type Stats } from './engine';
@@ -66,9 +66,9 @@ setInterval(() => {
   const elapsed = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (!message) return;
-  const sources = message.parts.filter((p) => ['speaker', 'buzzer', 'passivebuzzer'].includes(partType(p.type).kind));
+  const sources = message.parts.filter((p) => ['speaker', 'buzzer', 'passivebuzzer'].includes(partType(p.type).kind) || isEarphone(p));
   // ブザーだけの回路は、音を出すときだけ細かく計算する
-  const audible = message.parts.some((p) => ['speaker', 'jack', 'coil'].includes(partType(p.type).kind)) || (message.sound && sources.length > 0);
+  const audible = message.parts.some((p) => ['speaker', 'jack', 'coil', 'earphone', 'electrodes', 'mic', 'varicon'].includes(partType(p.type).kind)) || (message.sound && sources.length > 0);
   const dt = audible ? 1 / AUDIO_RATE : 2e-4;
   const scope: FromWorker['scope'] = [];
   const audio: number[] = [];
@@ -92,7 +92,7 @@ setInterval(() => {
         const v = engine.voltageAt(a) - engine.voltageAt(b);
         const mean = dc.get(p.id) ?? 0;
         dc.set(p.id, mean + (v - mean) * 0.002); // 直流分を除く
-        sound += (v - mean) / 2;
+        sound += (v - mean) * (isEarphone(p) ? 2 : 0.5); // 耳に入れるイヤホンは、小さな電圧でも聞こえる
       }
       audio.push(Math.max(-1, Math.min(1, sound)));
     }

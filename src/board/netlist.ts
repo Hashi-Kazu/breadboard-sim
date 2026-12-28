@@ -1,6 +1,7 @@
 // 配置された部品を回路(ネットリスト)に変換する
+import { tunedCircuits } from '../sim/radio';
 import {
-  AMP_MODEL, BJT_MODEL, BUZZER_MODEL, CELL_OHMS, CELL_VOLTS, DIODE_MODEL, JOYSTICK_OHMS, SONAR_MODEL, HC595_MODEL, L293_MODEL, ldrOhms, LED_MODEL, ledColorOf, ledSaturation, partType,
+  AMP_MODEL, BJT_MODEL, bjtSpec, EARPHONE_MODEL, INDUCTOR_OHMS, ledSpec, MIC_MODEL, skinOhms, variconFarads, BUZZER_MODEL, CELL_OHMS, CELL_VOLTS, DIODE_MODEL, JOYSTICK_OHMS, SONAR_MODEL, HC595_MODEL, L293_MODEL, ldrOhms, LED_MODEL, ledSaturation, partType,
   PASSIVE_BUZZER_OHMS, PHOTO_AMPS_PER_LUX, RELAY_MODEL, SPEAKER_OHMS, thermistorOhms, UNO_MODEL, WIRE_OHMS,
 } from '../parts/catalog';
 import { coilValues, DEFAULT_COIL } from '../parts/coil';
@@ -38,6 +39,9 @@ export const bjtNets = (p: Part) => {
 
 export const netsOf = (p: Part) => p.legs.map((l) => hole(l).net);
 
+/** ミニジャックにイヤホンを挿しているときも、イヤホンとして扱う */
+export const isEarphone = (p: Part) => p.type === 'earphone' || (p.type === 'jack' && p.settings?.plug === 'earphone');
+
 /** 使われている Arduino の端子 */
 export const unoNets = (parts: Part[], watch: string[] = []) => new Set([...parts.flatMap(netsOf), ...watch].filter((n) => n.startsWith('@')));
 
@@ -47,6 +51,14 @@ const spread = (id: string) => 1 + (([...id].reduce((s, c) => s * 31 + c.charCod
 export function toElements(parts: Part[], power: boolean, options: NetOptions = {}): Element[] {
   const out: Element[] = [];
   const r = (id: string, a: string, b: string, ohms: number) => out.push({ type: 'resistor', id, a, b, ohms });
+  const tuned = new Set(tunedCircuits(parts).map((x) => x.coil));
+  /** コイル。バリコンと並列なら、受信した音の電圧を直列に加える(値は計算の側で変える) */
+  const inductor = (id: string, a: string, b: string, ohms: number, henries: number) => {
+    const end = tuned.has(id) ? `${id}:e` : b;
+    r(`${id}:r`, a, `${id}:m`, ohms);
+    out.push({ type: 'inductor', id, a: `${id}:m`, b: end, henries });
+    if (end !== b) out.push({ type: 'vsource', id: `${id}:rf`, plus: end, minus: b, volts: 0 });
+  };
   for (const p of parts) {
     if (p.damaged) continue; // 壊れた部品は断線したものとして扱う
     const t = partType(p.type);
@@ -60,12 +72,12 @@ export function toElements(parts: Part[], power: boolean, options: NetOptions = 
       case 'tinwire': r(id, a, b, WIRE_OHMS[t.kind]); break;
       case 'led':
         r(`${id}:rs`, a, `${id}:j`, LED_MODEL.seriesOhms);
-        out.push({ type: 'diode', id, a: `${id}:j`, k: b, is: ledSaturation(ledColorOf(p.type, p.settings?.color)), n: LED_MODEL.n });
+        out.push({ type: 'diode', id, a: `${id}:j`, k: b, is: ledSaturation(ledSpec(p.type, p.settings?.color)), n: LED_MODEL.n });
         break;
       case 'battery':
         if (!power) break; // 電源OFF = 電池が回路から切り離される
         out.push({ type: 'vsource', id, plus: `${id}:emf`, minus: b, volts: t.value * CELL_VOLTS });
-        r(`${id}:ri`, `${id}:emf`, a, t.value * CELL_OHMS);
+        r(`${id}:ri`, `${id}:emf`, a, t.value * (t.rating ?? CELL_OHMS));
         break;
       case 'tact': if (p.settings?.on) r(id, a, b, 0.05); break;
       case 'slide': r(id, n[1], p.settings?.on ? n[2] : n[0], 0.05); break;
@@ -78,21 +90,26 @@ export function toElements(parts: Part[], power: boolean, options: NetOptions = 
       case 'ecap':
       case 'ccap': out.push({ type: 'capacitor', id, a, b, farads: t.value }); break;
       case 'npn':
-      case 'pnp':
-        out.push({ type: 'bjt', id, ...bjtNets(p), pnp: t.kind === 'pnp', is: BJT_MODEL.is, bf: BJT_MODEL.bf * spread(id), br: BJT_MODEL.br });
+      case 'pnp': {
+        const { hfe, darlington } = bjtSpec(p.type);
+        const { e, c, b: base } = bjtNets(p);
+        const bjt = { type: 'bjt' as const, c, pnp: t.kind === 'pnp', is: BJT_MODEL.is, bf: (darlington ? Math.sqrt(hfe) : hfe) * spread(id), br: BJT_MODEL.br };
+        if (darlington) out.push({ ...bjt, id: `${id}:q1`, b: base, e: `${id}:q` });
+        out.push({ ...bjt, id, b: darlington ? `${id}:q` : base, e });
         break;
+      }
       case 'photo': out.push({ type: 'photo', id, c: a, e: b, amps: (p.settings?.lux ?? DEFAULT_LUX) * PHOTO_AMPS_PER_LUX }); break;
       case 'speaker': r(id, a, b, SPEAKER_OHMS); break;
       case 'motor': r(id, a, b, t.value); break; // 回転による逆起電力は扱わない
       case 'rgbled':
         for (const [i, color, key] of [[0, 'red', 'r'], [2, 'green', 'g'], [3, 'blue', 'b']] as const) {
           r(`${id}:rs${key}`, n[i], `${id}:j${key}`, LED_MODEL.seriesOhms);
-          out.push({ type: 'diode', id: `${id}:${key}`, a: `${id}:j${key}`, k: n[1], is: ledSaturation(color), n: LED_MODEL.n });
+          out.push({ type: 'diode', id: `${id}:${key}`, a: `${id}:j${key}`, k: n[1], is: ledSaturation(ledSpec(`led-${color}`)), n: LED_MODEL.n });
         }
         break;
       case 'diode': out.push({ type: 'diode', id, a, k: b, is: DIODE_MODEL.is, n: DIODE_MODEL.n }); break;
       case 'ldr': r(id, a, b, ldrOhms(p.settings?.lux ?? DEFAULT_LUX)); break;
-      case 'thermistor': r(id, a, b, thermistorOhms(p.settings?.celsius ?? DEFAULT_CELSIUS)); break;
+      case 'thermistor': r(id, a, b, thermistorOhms(p.settings?.celsius ?? DEFAULT_CELSIUS, t.value)); break;
       case 'tilt': if (!p.settings?.on) r(id, a, b, 0.05); break; // まっすぐ立てているとON
       case 'buzzer':
         r(`${id}:rs`, a, `${id}:j`, BUZZER_MODEL.ohms);
@@ -162,14 +179,23 @@ export function toElements(parts: Part[], power: boolean, options: NetOptions = 
         });
         break;
       }
+      case 'electrodes': if (p.settings?.on) r(id, a, b, skinOhms(p.settings.position)); break;
+      case 'mic': out.push({ type: 'photo', id, c: a, e: b, amps: MIC_MODEL.amps }); break;
+      case 'inductor': inductor(id, a, b, INDUCTOR_OHMS, t.value); break;
+      case 'varicon': out.push({ type: 'capacitor', id, a, b, farads: variconFarads(p.settings?.position) }); break;
+      case 'earphone':
       case 'jack':
+        if (isEarphone(p)) {
+          out.push({ type: 'capacitor', id, a, b, farads: EARPHONE_MODEL.farads });
+          r(`${id}:r`, a, b, EARPHONE_MODEL.ohms);
+          break;
+        }
         out.push({ type: 'vsource', id, plus: `${id}:sig`, minus: b, volts: options.signal ?? 0 });
         r(`${id}:ro`, `${id}:sig`, a, 100);
         break;
       case 'coil': {
         const c = coilValues(p.settings?.coil ?? DEFAULT_COIL);
-        r(`${id}:r`, a, `${id}:m`, c.ohms);
-        out.push({ type: 'inductor', id, a: `${id}:m`, b, henries: c.henries });
+        inductor(id, a, b, c.ohms, c.henries);
         break;
       }
       case 'ic386': {

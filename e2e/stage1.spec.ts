@@ -50,6 +50,7 @@ test('LEDを光らせて、テスターで測る', async ({ page }) => {
 
 test('パレットからドラッグして置き、削除と元に戻すができる', async ({ page }) => {
   await page.goto('/');
+  await page.getByTestId('palette-r1000').scrollIntoViewIfNeeded();
   const from = (await page.getByTestId('palette-r1000').boundingBox())!;
   const to = await center(page, 'c20');
   await page.mouse.move(from.x + 20, from.y + 10);

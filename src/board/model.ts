@@ -4,9 +4,9 @@ import type { CoilShape } from '../parts/coil';
 import { BOARDS, hole, isBread, isHole, isInnerRail, isRail, isUnoHole, nearestHole, PITCH, railHoles, ROWS, unoHoleAt, visibleHoles, type BoardKind } from './holes';
 
 export interface Settings {
-  /** タクトスイッチを押している / スライドスイッチが右側 / 傾きスイッチを傾けている */
+  /** タクトスイッチを押している / スライドスイッチが右側 / 傾きスイッチを傾けている / 電極に触っている / マイクに声を出している */
   on?: boolean;
-  /** 可変抵抗のつまみ 0〜1 */
+  /** 可変抵抗やバリコンのつまみ、電極を握る強さ、声の大きさ 0〜1 */
   position?: number;
   /** 明るさ (lx) */
   lux?: number;
@@ -18,6 +18,8 @@ export interface Settings {
   /** ジョイスティックの倒し方。左上が 0、まん中が 0.5、右下が 1 */
   x?: number;
   y?: number;
+  /** ミニジャックに挿すもの。省略時は、音の出る機器 */
+  plug?: 'earphone';
   /** Arduino に書き込む文 */
   sketch?: string;
   /** 透明LEDの光る色 */

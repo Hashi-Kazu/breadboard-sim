@@ -19,3 +19,9 @@ export function colorBands(ohms: number) {
   const digits = Math.round(ohms / 10 ** exp);
   return [COLORS[Math.floor(digits / 10)], COLORS[digits % 10], COLORS[exp], GOLD];
 }
+
+/** コンデンサに印刷されている3桁の数字。473 なら 47×10の3乗 pF */
+export function capCode(farads: number) {
+  const pf = Math.round(farads * 1e12).toString();
+  return pf.slice(0, 2) + (pf.length - 2);
+}

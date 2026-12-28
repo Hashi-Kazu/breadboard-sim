@@ -6,7 +6,8 @@ import type { Part } from '../board/model';
 import { unoPin } from '../board/holes';
 import { Runtime, type SketchStatus } from '../arduino/runtime';
 import { DEFAULT_SKETCH } from '../arduino/examples';
-import { AMP_MODEL, DC9V_MODEL, partType, RELAY_MODEL, UNO_MODEL } from '../parts/catalog';
+import { radioVolts, tunedCircuits, voice, type Tuned } from './radio';
+import { AMP_MODEL, DC9V_MODEL, MIC_MODEL, partType, RELAY_MODEL, UNO_MODEL } from '../parts/catalog';
 import { FaultMonitor, type Fault } from './faults';
 import { Simulator, type Element } from './solver';
 
@@ -45,6 +46,8 @@ export class Engine {
   private cpuPart = '';
   /** 計算に入れる接点。盤面の部品がつながっていなくても、電圧を調べられる */
   watch: string[] = [];
+  private tuned: Tuned[] = [];
+  private mics: Part[] = [];
   private sinceObserve = 0;
   private monitor = new FaultMonitor();
   time = 0;
@@ -66,6 +69,8 @@ export class Engine {
     const wiring = (list: Part[]) => list.map((p) => `${p.id}:${p.legs}:${p.damaged ?? ''}`).join();
     if (wiring(parts) !== wiring(this.parts)) this.monitor.forget();
     this.parts = parts;
+    this.tuned = tunedCircuits(parts);
+    this.mics = parts.filter((p) => p.type === 'mic' && !p.damaged);
     this.power = power;
     this.meter = meter;
     this.dirty = true;
@@ -138,7 +143,8 @@ export class Engine {
     // 電池のケーブルには、Arduino 本体と、5V・3.3V から取り出した分の合計が流れる
     if (this.parts.some((p) => p.id === id && p.type === 'dc9v'))
       return this.cpu ? DC9V_MODEL.boardAmps + Math.max(0, this.sim.current(this.cpuPart)) + Math.max(0, this.sim.current(`${this.cpuPart}:3v`)) : 0;
-    return this.sim.current(id);
+    // ダーリントンのコレクタには、中の2つのトランジスタの電流が合わさって流れる
+    return this.sim.current(id) + this.sim.current(`${id}:q1`);
   }
 
   isOn(id: string) {
@@ -146,7 +152,7 @@ export class Engine {
   }
 
   baseCurrentOf(id: string) {
-    return this.sim.baseCurrent(id);
+    return this.sim.baseCurrent(`${id}:q1`) || this.sim.baseCurrent(id);
   }
 
   /** dt 秒だけ進める。Arduino がピンを変えた瞬間や、センサーの出力が変わる瞬間では、そこで区切って計算する */
@@ -209,6 +215,11 @@ export class Engine {
     }
     if (this.dirty) this.load();
     if (this.cpu) this.drivePins((this.time + dt / 2) * 1e6);
+    for (const x of this.tuned) this.sim.setVolts(`${x.coil}:rf`, radioVolts(x.hertz, this.time));
+    for (const p of this.mics) {
+      const loud = p.settings?.on ? (p.settings.position ?? 0.5) : 0;
+      this.sim.setAmps(p.id, MIC_MODEL.amps * (1 + MIC_MODEL.depth * loud * voice(this.time)));
+    }
 
     // 収束しないときは、きざみを細かくして少しずつ進み、うまくいけば元に戻す
     let result = this.sim.step(dt, 80);

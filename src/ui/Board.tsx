@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Pointe
 import { BOARDS, boardSize, colX, connectedHoles, hole, isBread, isInnerRail, nearestHole, PITCH, RAIL_HALF, railHoles, railX, RAILS, ROWS, TRAY, universalY, visibleHoles, type BoardKind, UNO_HEIGHT } from '../board/holes';
 import type { Part } from '../board/model';
 import { DEFAULT_DISTANCE, DEFAULT_POSITION } from '../board/netlist';
-import { colorBands } from '../parts/colorCode';
+import { capCode, colorBands } from '../parts/colorCode';
 import { BUZZER_MODEL, isDip, isFixed, isOffBoard, LED_COLORS, ledBrightness, ledColorOf, partType } from '../parts/catalog';
 
 export type ProbeColor = 'red' | 'black' | 'ch1' | 'ch2';
@@ -277,7 +277,12 @@ export default function Board(props: Props) {
       const moving = ghost?.drag.kind === 'part' && ghost.drag.id === part.id;
       const x = slot.x + (moving ? ghost!.dx : 0);
       const y = slot.y + (moving ? ghost!.dy : 0);
-      const name = t.kind === 'battery' ? (part.type === 'bat9v' ? '9V電池' : `単3×${t.value} ${t.value * 1.5}V`) : t.kind === 'speaker' ? 'スピーカー8Ω' : t.kind === 'jack' ? 'ミニジャック' : t.kind === 'motor' ? (part.type === 'motor3v' ? 'モーター3V' : 'モーター') : 'コイル';
+      const name = t.kind === 'battery' ? (t.short ?? `単3×${t.value} ${t.value * 1.5}V`)
+        : t.kind === 'speaker' ? 'スピーカー8Ω'
+        : t.kind === 'earphone' ? 'イヤホン'
+        : t.kind === 'jack' ? (part.settings?.plug ? 'イヤホン(ジャック)' : 'ミニジャック')
+        : t.kind === 'electrodes' ? (part.settings?.on ? '電極(触る)' : '電極(離す)')
+        : t.kind === 'motor' ? (part.type === 'motor3v' ? 'モーター3V' : 'モーター') : 'コイル';
       const current = props.currents[part.id] ?? 0;
       // 左端の穴へ縦に長く下ろす線は、行の名前(a〜j)に重ならないよう、穴のすぐ左を通す
       const lead = (p: Point, dy: number) =>
@@ -306,7 +311,7 @@ export default function Board(props: Props) {
               <circle r={3} fill="#333" />
             </g>
           )}
-          <text x={x + (t.kind === 'motor' ? 67 : 50)} y={y + 27} textAnchor="middle" className="battery-text" style={name.length > 5 && t.kind === 'motor' ? { fontSize: 10.5 } : undefined}>{name}</text>
+          <text x={x + (t.kind === 'motor' ? 67 : 50)} y={y + 27} textAnchor="middle" className="battery-text" style={(name.length > 5 && t.kind === 'motor') || name.length > 8 ? { fontSize: 10.5 } : undefined}>{name}</text>
           <text x={x + 101} y={y + 17} textAnchor="middle" className="battery-text">{t.pins[0] === '＋' ? '＋' : '1'}</text>
           <text x={x + 101} y={y + 39} textAnchor="middle" className="battery-text">{t.pins[0] === '＋' ? '−' : '2'}</text>
           <title>{`${t.label}(上の線が「${t.pins[0]}」、下の線が「${t.pins[1]}」)`}</title>
@@ -369,8 +374,8 @@ export default function Board(props: Props) {
           <>
             {stems}
             <circle cx={c.x} cy={c.y} r={13} fill={part.damaged ? '#4a3b2a' : '#1f4e8c'} stroke="#0b2545" />
-            <text x={c.x} y={c.y + 3} textAnchor="middle" className="tiny">{Math.round(t.value * 1e6)}µ</text>
-            <text x={a.x + (a.x - b.x) * 0.55} y={a.y + (a.y - b.y) * 0.55 + 4} textAnchor="middle" className="polarity">＋</text>
+            <text x={c.x} y={c.y + 3} textAnchor="middle" className="tiny">{Number((t.value * 1e6).toFixed(1))}µ</text>
+            <text x={a.x + (a.x - b.x) * Math.min(0.55, 24 / len)} y={a.y + (a.y - b.y) * Math.min(0.55, 24 / len) + 4} textAnchor="middle" className="polarity">＋</text>
             {broken}
             <title>{t.label}</title>
           </>
@@ -380,7 +385,7 @@ export default function Board(props: Props) {
           <>
             {stems}
             <ellipse cx={c.x} cy={c.y} rx={10} ry={8} fill="#c98b2e" />
-            <text x={c.x} y={c.y + 3} textAnchor="middle" className="tiny">473</text>
+            <text x={c.x} y={c.y + 3} textAnchor="middle" className="tiny">{capCode(t.value)}</text>
             <title>{t.label}</title>
           </>
         );
@@ -403,7 +408,7 @@ export default function Board(props: Props) {
           <>
             {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={center.x} y2={center.y} className="metal" />)}
             <rect x={center.x - 19} y={center.y - 10} width={38} height={20} rx={6} fill="#22252a" stroke="#000" />
-            <text x={center.x} y={center.y + 4} textAnchor="middle" className="tiny">{part.type === 'pn2222' ? 'PN2222' : t.kind === 'npn' ? 'C1815' : 'A1015'}</text>
+            <text x={center.x} y={center.y + 4} textAnchor="middle" className="tiny">{t.short}</text>
             {t.pins.map((pin, i) => (
               <text key={pin} x={points[i].x - nx * 13} y={points[i].y - ny * 13 + 3} textAnchor="middle" className="polarity">{pin}</text>
             ))}
@@ -558,6 +563,47 @@ export default function Board(props: Props) {
           </g>
         );
       }
+      case 'mic': {
+        const talking = part.settings?.on;
+        return (
+          <g data-testid="mic">
+            {stems}
+            <circle cx={c.x} cy={c.y} r={13} fill="#a9b3bb" stroke="#5b656c" />
+            <circle cx={c.x} cy={c.y} r={9} fill="#22252a" />
+            {talking && [17, 22].map((q) => <circle key={q} cx={c.x} cy={c.y} r={q} className="ring" />)}
+            <text x={a.x + (a.x - b.x) * 0.7} y={a.y + (a.y - b.y) * 0.7 + 4} textAnchor="middle" className="polarity halo">＋</text>
+            <text x={b.x + (b.x - a.x) * 0.7} y={b.y + (b.y - a.y) * 0.7 + 4} textAnchor="middle" className="polarity minus halo">−</text>
+            <title>コンデンサマイク(クリックで声を出す・止める)</title>
+          </g>
+        );
+      }
+      case 'inductor': {
+        const w = Math.min(34, Math.max(20, len - 14));
+        return (
+          <>
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="metal" />
+            <g transform={`translate(${mx} ${my}) rotate(${angle})`}>
+              <rect x={-w / 2} y={-7} width={w} height={14} rx={7} fill="#5b8f7b" stroke="#35594b" />
+              <text y={3} textAnchor="middle" className="tiny">{Math.round(t.value * 1e6)}µH</text>
+            </g>
+            <Flow from={a} to={b} amps={amps} />
+            <title>{t.label}</title>
+          </>
+        );
+      }
+      case 'varicon': {
+        const center = { x: mx + nx * 28, y: my + ny * 28 };
+        const turn = ((-135 + 270 * (part.settings?.position ?? DEFAULT_POSITION)) * Math.PI) / 180;
+        return (
+          <g data-testid="varicon">
+            {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={center.x} y2={center.y} className="metal" />)}
+            <rect x={center.x - 19} y={center.y - 19} width={38} height={38} rx={4} fill="#e4ddc8" stroke="#8a836d" />
+            <circle cx={center.x} cy={center.y} r={13} fill="#b9892f" />
+            <line x1={center.x} y1={center.y} x2={center.x + 12 * Math.sin(turn)} y2={center.y - 12 * Math.cos(turn)} stroke="#fff" strokeWidth={3} />
+            <title>ポリバリコン(選ぶと、つまみの操作欄が出ます)</title>
+          </g>
+        );
+      }
       case 'tact':
         return (
           <>
@@ -577,9 +623,14 @@ export default function Board(props: Props) {
             {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={p.x + nx * 18} y2={p.y + ny * 18} className="metal" />)}
             <g transform={`translate(${center.x + nx * 20} ${center.y + ny * 20}) rotate(${angle})`}>
               <rect x={-22} y={-9} width={44} height={18} rx={3} fill="#9aa3ad" stroke="#4d545c" />
-              <rect x={on ? 2 : -16} y={-6} width={14} height={12} fill="#22252a" />
+              {part.type === 'toggle' ? (
+                <>
+                  <circle r={7} fill="#5b656c" />
+                  <path d={`M0 0H${on ? 17 : -17}`} stroke="#eef1f4" strokeWidth={6} strokeLinecap="round" />
+                </>
+              ) : <rect x={on ? 2 : -16} y={-6} width={14} height={12} fill="#22252a" />}
             </g>
-            <title>{`スライドスイッチ(中央と${on ? '右' : '左'}がつながっています)`}</title>
+            <title>{`${t.label}(中央と${on ? '右' : '左'}がつながっています)`}</title>
           </>
         );
       }
@@ -589,7 +640,9 @@ export default function Board(props: Props) {
         return (
           <>
             {points.map((p, i) => <line key={i} x1={p.x} y1={p.y} x2={center.x} y2={center.y} className="metal" />)}
-            <circle cx={center.x} cy={center.y} r={19} fill="#3f6fb5" stroke="#1d3557" />
+            {part.type.startsWith('trim')
+              ? <rect x={center.x - 17} y={center.y - 17} width={34} height={34} rx={3} fill="#2f6fbd" stroke="#1d3557" />
+              : <circle cx={center.x} cy={center.y} r={19} fill="#3f6fb5" stroke="#1d3557" />}
             <line x1={center.x} y1={center.y} x2={center.x + 16 * Math.sin((turn * Math.PI) / 180)} y2={center.y - 16 * Math.cos((turn * Math.PI) / 180)} stroke="#fff" strokeWidth={3} />
             <text x={center.x} y={center.y + 12} textAnchor="middle" className="tiny">{t.value / 1000}k</text>
             <title>{t.label}</title>

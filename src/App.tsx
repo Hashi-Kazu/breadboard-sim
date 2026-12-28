@@ -4,6 +4,8 @@ import {
   addPart, boardKind, commit, editSketch, emptyBoard, hasUno, initHistory, isSingleRail, openBoard, usesInnerRail, moveLeg, movePart, redo, remaining, removePart, rotatePart, switchBoard, undo,
   updatePart, updateSettings, type BoardState, type History, type Settings,
 } from './board/model';
+import { isEarphone } from './board/netlist';
+import { tunedCircuits } from './sim/radio';
 import { DEFAULT_SKETCH } from './arduino/examples';
 import { isFixed, ledBrightness, partType } from './parts/catalog';
 import { loadSample, type Sample } from './samples';
@@ -491,7 +493,7 @@ export default function App() {
                   onTapHole={tapHole}
                   onTapPart={(id, body) => {
                     const part = state.parts.find((p) => p.id === id);
-                    if (body && (part?.type === 'slide' || part?.type === 'tilt')) change(id, { on: !part.settings?.on });
+                    if (body && part && ['slide', 'tilt', 'electrodes', 'mic'].includes(partType(part.type).kind)) change(id, { on: !part.settings?.on });
                     setSelectedPart(id);
                     setSelectedHole(null);
                     setWiring(null);
@@ -558,6 +560,7 @@ export default function App() {
             {selected ? (
               <Inspector
                 part={selected}
+                tuned={tunedCircuits(state.parts).find((x) => x.varicon === selected.id)?.hertz}
                 amps={power ? sim.stats.current[selected.id] : undefined}
                 onChange={(s) => change(selected.id, s)}
                 onReplace={() => patch((board) => updatePart(board, selected.id, { damaged: undefined }))}
@@ -607,7 +610,7 @@ export default function App() {
               )}
             </section>
 
-            {['speaker', 'jack', 'coil', 'buzzer', 'passivebuzzer'].some(has) && (
+            {['speaker', 'jack', 'coil', 'buzzer', 'passivebuzzer', 'earphone'].some(has) && (
               <section className="panel" aria-label="音">
                 <button aria-pressed={sim.sound} onClick={sim.toggleSound}>音 {sim.sound ? 'ON' : 'OFF'}</button>
                 <label>
@@ -616,7 +619,7 @@ export default function App() {
                 </label>
               </section>
             )}
-            {has('jack') && <JackPanel onInput={sim.setInput} />}
+            {state.parts.some((p) => p.type === 'jack' && !isEarphone(p)) && <JackPanel onInput={sim.setInput} />}
           </div>
         </div>
       </main>
